@@ -22,7 +22,8 @@
   resolver_scope_cases
   stage_order_cases
   descent_cases
-  taxonomy_cases)
+  taxonomy_cases
+  swap_cases)
  (libraries quint_checktrace quint_checktrace_tests alcotest unix)
  (deps
   (source_tree ../fixtures)

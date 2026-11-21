@@ -83,6 +83,7 @@ let () =
       ("stage order", Stage_order_cases.suite);
       ("descent", Descent_cases.suite);
       ("taxonomy", Taxonomy_cases.suite);
+      ("library boundary", Swap_cases.suite);
       ("corpus", [ Alcotest.test_case "decode and metadata" `Quick test_corpus ]);
       ("schema", [ Alcotest.test_case "expected pairs" `Quick test_schema ]);
     ]
