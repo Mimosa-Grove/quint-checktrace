@@ -484,7 +484,13 @@ and decode_plain_object ~descent ~ty ~path members =
               ( tag,
                 decode_value ~descent ~ty:payload_ty ~path:(child path "value")
                   (List.assoc "value" members) )
-        | _ -> refuse 10 ~path "variant tag at %s is not a string" path)
+        | _ -> (
+            match ty with
+            | Some (Ir_types.Variant _) ->
+                refuse 10 ~path "variant tag at %s is not a string" path
+            | Some (Ir_types.Record _) ->
+                collision ~path "tag/value" "a variant"
+            | _ -> type_error ~path))
     end
   else
     match members with
@@ -588,100 +594,425 @@ let rec check_type ~descent ~ty ~path value =
         (path_var path) (path_state path) why
   | _, _ -> type_error ~path
 
-(* The structural value walk: the type-independent checks over a declared
-   variable's value. It runs between the preparse and the typed phase, so a
-   trace whose value cannot be decoded is refused at stage decode before any
-   declaration type exists (R13, R44). The caller supplies the declared names
-   only: an ignored key's value is never walked (R10). *)
+(* The library bridge. Parse and structural decode run in itf-ocaml.itf; the
+   typed phase below keeps the declaration-directed work. Licence:
+   AGPL-3.0-or-later; see README.md. *)
 
-(** Walk a declared variable's value at [path], refusing the structural errors
-    that need no declared type: a bare number or a misplaced or malformed #
-    constructor. *)
-let rec walk_value ~descent ~path json =
+module Lib = struct
+  let path (node : Itf.Json_ast.t) = Itf.Json_ast.path_to_string node.path
+  let has_suffix text suffix =
+    let n = String.length suffix in
+    String.length text >= n
+    && String.sub text (String.length text - n) n = suffix
+
+  let rec to_json (node : Itf.Json_ast.t) : Json_ast.t =
+    match node.Itf.Json_ast.node with
+    | Itf.Json_ast.Null -> Json_ast.Null
+    | Itf.Json_ast.Bool value -> Json_ast.Bool value
+    | Itf.Json_ast.Number text -> Json_ast.Number text
+    | Itf.Json_ast.String text -> Json_ast.String text
+    | Itf.Json_ast.Array items -> Json_ast.Array (List.map to_json items)
+    | Itf.Json_ast.Object members ->
+        Json_ast.Object
+          (List.map
+             (fun (member : Itf.Json_ast.member) ->
+               (member.key, to_json member.value))
+             members)
+
+  (* Rebuild the ADR-015 form the typed phase reads. The library has already
+     accepted the value, so every branch is a form the typed pass can decode. *)
+  let rec value_to_json (value : Itf.Value.t) : Json_ast.t =
+    match value with
+    | Itf.Value.Bool value -> Json_ast.Bool value
+    | Itf.Value.String text -> Json_ast.String text
+    | Itf.Value.Bigint text ->
+        Json_ast.Object [ ("#bigint", Json_ast.String text) ]
+    | Itf.Value.List items -> Json_ast.Array (List.map value_to_json items)
+    | Itf.Value.Tuple items ->
+        Json_ast.Object
+          [ ("#tup", Json_ast.Array (List.map value_to_json items)) ]
+    | Itf.Value.Set items ->
+        Json_ast.Object
+          [ ("#set", Json_ast.Array (List.map value_to_json items)) ]
+    | Itf.Value.Map entries ->
+        Json_ast.Object
+          [
+            ( "#map",
+              Json_ast.Array
+                (List.map
+                   (fun (key, value) ->
+                     Json_ast.Array [ value_to_json key; value_to_json value ])
+                   entries) );
+          ]
+    | Itf.Value.Record fields ->
+        Json_ast.Object
+          (List.map (fun (key, value) -> (key, value_to_json value)) fields)
+    | Itf.Value.Variant (tag, payload) ->
+        Json_ast.Object
+          [ ("tag", Json_ast.String tag); ("value", value_to_json payload) ]
+    | Itf.Value.Unit -> Json_ast.Object [ ("tag", Json_ast.String "UNIT") ]
+    | Itf.Value.Unserializable text ->
+        Json_ast.Object [ ("#unserializable", Json_ast.String text) ]
+
+  let map_states transform (root : Itf.Json_ast.t) : Itf.Json_ast.t =
+    match root.Itf.Json_ast.node with
+    | Itf.Json_ast.Object members ->
+        {
+          root with
+          node =
+            Itf.Json_ast.Object
+              (List.map
+                 (fun (member : Itf.Json_ast.member) ->
+                   if member.key = "states" then
+                     match member.value.Itf.Json_ast.node with
+                     | Itf.Json_ast.Array items ->
+                         {
+                           member with
+                           value =
+                             {
+                               member.value with
+                               node = Itf.Json_ast.Array (List.map transform items);
+                             };
+                         }
+                     | _ -> member
+                   else member)
+                 members);
+        }
+    | _ -> root
+
+  let keep_values names (state : Itf.Json_ast.t) =
+    match state.Itf.Json_ast.node with
+    | Itf.Json_ast.Object members ->
+        {
+          state with
+          node =
+            Itf.Json_ast.Object
+              (List.filter
+                 (fun (member : Itf.Json_ast.member) ->
+                   member.key = "#meta" || List.mem member.key names)
+                 members);
+        }
+    | _ -> state
+
+  let shape_state (state : Itf.Json_ast.t) =
+    match state.Itf.Json_ast.node with
+    | Itf.Json_ast.Object members ->
+        {
+          state with
+          node =
+            Itf.Json_ast.Object
+              (List.map
+                 (fun (member : Itf.Json_ast.member) ->
+                   if member.key = "#meta" then member
+                   else
+                     {
+                       member with
+                       value =
+                         { member.value with node = Itf.Json_ast.Bool true };
+                     })
+                 members);
+        }
+    | _ -> state
+
+  let shape_tree root = map_states shape_state root
+  let value_tree ~names root = map_states (keep_values names) root
+
+  (* The acceptance a declared type gives a value, over the anchor JSON form.
+     It mirrors the typed check without refusals, for the one class decision
+     that depends on a record whose fields accept a structurally malformed
+     object. *)
+  let rec accepts_json (ty : Ir_types.ty) (json : Json_ast.t) =
+    match (ty, json) with
+    | Ir_types.Int, Json_ast.Object [ ("#bigint", Json_ast.String text) ] ->
+        Itf.Value.is_grammar_text text
+    | Ir_types.Str, Json_ast.String _ -> true
+    | Ir_types.Bool, Json_ast.Bool _ -> true
+    | Ir_types.List item, Json_ast.Array items ->
+        List.for_all (accepts_json item) items
+    | Ir_types.Set item, Json_ast.Object [ ("#set", Json_ast.Array items) ] ->
+        List.for_all (accepts_json item) items
+    | Ir_types.Tuple slots, Json_ast.Object [ ("#tup", Json_ast.Array items) ]
+      ->
+        List.length slots = List.length items
+        && List.for_all2 accepts_json slots items
+    | Ir_types.Tuple [], Json_ast.Object [ ("tag", Json_ast.String "UNIT") ] ->
+        true
+    | Ir_types.Map (key, item), Json_ast.Object [ ("#map", Json_ast.Array entries) ]
+      ->
+        List.for_all
+          (function
+            | Json_ast.Array [ k; v ] -> accepts_json key k && accepts_json item v
+            | _ -> false)
+          entries
+    | Ir_types.Record fields, Json_ast.Object members ->
+        let names = List.sort String.compare (List.map fst fields) in
+        let actual = List.sort String.compare (List.map fst members) in
+        names = actual
+        && List.for_all
+             (fun (name, field_ty) ->
+               match List.assoc_opt name members with
+               | Some field -> accepts_json field_ty field
+               | None -> false)
+             fields
+    | Ir_types.Variant variants, Json_ast.Object [ ("tag", Json_ast.String tag); ("value", payload) ]
+      -> (
+        match List.assoc_opt tag variants with
+        | Some payload_ty -> accepts_json payload_ty payload
+        | None -> false)
+    | _ -> false
+
+  let rec node_at (json : Json_ast.t) segments =
+    match (segments, json) with
+    | [], json -> Some json
+    | segment :: rest, Json_ast.Object members -> (
+        match List.assoc_opt segment members with
+        | Some value -> node_at value rest
+        | None -> None)
+    | segment :: rest, Json_ast.Array items -> (
+        match int_of_string_opt segment with
+        | Some index when index >= 0 && index < List.length items ->
+            node_at (List.nth items index) rest
+        | _ -> None)
+    | _ -> None
+
+  let split path = String.split_on_char '/' path
+
+  let value_root path =
+    match split path with
+    | "states" :: index :: name :: _ ->
+        Some (Printf.sprintf "states/%s/%s" index name)
+    | _ -> None
+
+  let exact_shape = function
+    | Json_ast.Object members ->
+        List.sort String.compare (List.map fst members) = [ "c"; "e"; "s" ]
+    | _ -> false
+
+  let inside_shape root path =
+    match value_root path with
+    | None -> false
+    | Some root_path -> (
+        match node_at root (split root_path) with
+        | Some node -> exact_shape node
+        | None -> false)
+
+  let object_at root path =
+    match node_at root (split path) with
+    | Some (Json_ast.Object members) -> Some members
+    | _ -> None
+
+  let hash_keys_at root path =
+    match object_at root path with
+    | Some members ->
+        List.filter_map
+          (fun (key, _) ->
+            if String.length key > 0 && key.[0] = '#' then Some key else None)
+          members
+    | None -> []
+
+  let hash_key_at root path =
+    match hash_keys_at root path with key :: _ -> key | [] -> "#"
+
+  (* The exact two-key tag/value object whose tag is not a string. The library
+     decodes the tag member as a record field, so a value-form refusal there is
+     reported under the anchor's malformed-variant rule at the object path. *)
+  let malformed_variant root path =
+    match List.rev (split path) with
+    | "tag" :: rest -> (
+        let parent = String.concat "/" (List.rev rest) in
+        match node_at root (split parent) with
+        | Some (Json_ast.Object members)
+          when List.length members = 2
+               && List.mem_assoc "tag" members
+               && List.mem_assoc "value" members -> (
+            match List.assoc "tag" members with
+            | Json_ast.String _ -> None
+            | _ -> Some parent)
+        | _ -> None)
+    | _ -> None
+
+  let declared_type decls path =
+    match split path with
+    | "states" :: _index :: name :: rest -> (
+        match List.assoc_opt name decls with
+        | Some ty -> Some (ty, rest)
+        | None -> None)
+    | _ -> None
+
+  (* Map a library refusal to the anchor's class and wording. A format-level
+     class is the library's; a split or position class is assigned here. *)
+  let refusal (r : Itf.Reader.refusal) ~root ~decls =
+    let path = match r.path with Some path -> path | None -> "" in
+    match malformed_variant root path with
+    | Some parent ->
+        let klass, detail =
+          match declared_type decls parent with
+          | Some (Ir_types.Variant _, _) ->
+              (10, Printf.sprintf "variant tag at %s is not a string" parent)
+          | Some (Ir_types.Record _, _) ->
+              ( 16,
+                Printf.sprintf
+                  "collision at %s: the object takes the tag/value keys and \
+                   reads as a record field set under the specification and as \
+                   a variant under the evaluator's type-blind deserialisation; \
+                   the record/variant collision is refused"
+                  parent )
+          | _ ->
+              ( 13,
+                Printf.sprintf
+                  "value at %s cannot be typed against the declared type of \
+                   variable %s in state %s"
+                  parent (path_var parent) (path_state parent) )
+        in
+        Refuse (klass, detail, Some parent, r.offset)
+    | None ->
+    let klass, detail, refusal_path =
+      match r.kind with
+      | Itf.Reader.Json_syntax -> (1, "not JSON", Some path)
+      | Itf.Reader.Invalid_utf8 -> (14, "invalid UTF-8", Some path)
+      | Itf.Reader.Duplicate_member ->
+          let name = match r.text with Some name -> name | None -> "" in
+          ( 2,
+            Printf.sprintf "duplicate member name %s at %s" name path,
+            Some path )
+      | Itf.Reader.Trace_shape ->
+          let detail =
+            if path = "vars" then "vars must be an array"
+            else if path = "states" then "states must be an array"
+            else if path = "#meta" then "top-level #meta must be an object"
+            else if String.length path > 5 && String.sub path 0 5 = "vars/" then
+              Printf.sprintf "vars element %s at %s is not a string"
+                (String.sub path 5 (String.length path - 5))
+                path
+            else if path = "" then "top level is not an object"
+            else Printf.sprintf "trace shape at %s" path
+          in
+          (2, detail, Some path)
+      | Itf.Reader.State_shape ->
+          (4, Printf.sprintf "state at %s is not an object" path, Some path)
+      | Itf.Reader.Vars_name ->
+          if path = "vars" then (15, "vars is empty", Some path)
+          else
+            ( 15,
+              Printf.sprintf "vars contains an empty name at %s" path,
+              Some path )
+      | Itf.Reader.State_meta ->
+          let base =
+            match value_root path with Some base -> base | None -> path
+          in
+          let detail =
+            if has_suffix path "index" then
+              Printf.sprintf "#meta.index at %s is not an integer" base
+            else Printf.sprintf "#meta at %s is not an object" base
+          in
+          (6, detail, Some base)
+      | Itf.Reader.Loop_shape ->
+          (7, "loop must be an integer in the state range", Some "loop")
+      | Itf.Reader.Params_shape -> (8, "params must be an array", Some "params")
+      | Itf.Reader.Param_element ->
+          ( 8,
+            Printf.sprintf "params element at %s is not a string" path,
+            Some path )
+      | Itf.Reader.Hash_unknown ->
+          ( 9,
+            Printf.sprintf "unknown # constructor %s at %s"
+              (hash_key_at root path) path,
+            Some path )
+      | Itf.Reader.Hash_multiple ->
+          ( 9,
+            Printf.sprintf "more than one # key at %s: %s" path
+              (String.concat ", " (hash_keys_at root path)),
+            Some path )
+      | Itf.Reader.Hash_beside_member ->
+          ( 9,
+            Printf.sprintf
+              "the # constructor %s at %s appears beside other object members"
+              (hash_key_at root path) path,
+            Some path )
+      | Itf.Reader.Record_hash_field ->
+          ( 9,
+            Printf.sprintf "a record field name starts with # at %s: %s" path
+              (hash_key_at root path),
+            Some path )
+      | Itf.Reader.Bare_number ->
+          (10, Printf.sprintf "bare JSON number at %s" path, Some path)
+      | Itf.Reader.Set_shape ->
+          (10, Printf.sprintf "#set at %s is not an array" path, Some path)
+      | Itf.Reader.Tuple_shape ->
+          (10, Printf.sprintf "#tup at %s is not an array" path, Some path)
+      | Itf.Reader.Map_shape ->
+          (10, Printf.sprintf "#map at %s is not an array" path, Some path)
+      | Itf.Reader.Unserializable_shape ->
+          (11, Printf.sprintf "#unserializable value at %s" path, Some path)
+      | Itf.Reader.Null_value ->
+          if inside_shape root path then
+            let base =
+              match value_root path with Some base -> base | None -> path
+            in
+            ( 12,
+              Printf.sprintf "null value inside the integer shape at %s" base,
+              Some base )
+          else (13, Printf.sprintf "null value at %s" path, Some path)
+      | Itf.Reader.Non_decimal_integer_text ->
+          (10, Printf.sprintf "#bigint at %s is not a decimal string" path, Some path)
+      | Itf.Reader.Non_canonical_integer_text ->
+          let klass =
+            match declared_type decls path with
+            | Some (Ir_types.Int, _) -> 12
+            | _ -> 13
+          in
+          (klass, Printf.sprintf "non-canonical integer text at %s" path, Some path)
+      | Itf.Reader.Structural_bigint_shape ->
+          let base =
+            match value_root path with Some base -> base | None -> path
+          in
+          let klass =
+            match declared_type decls base with
+            | Some (Ir_types.Int, _) -> 12
+            | Some (ty, _) -> (
+                match node_at root (split base) with
+                | Some node when accepts_json ty node -> 0
+                | _ -> 13)
+            | None -> 13
+          in
+          ( klass,
+            Printf.sprintf "integer shape at %s has a malformed member" base,
+            Some base )
+    in
+    Refuse (klass, detail, refusal_path, r.offset)
+end
+
+(* One node entered once, for the deadline accounting the structural pass
+   keeps. The library has already applied the structural refusals. *)
+let rec count_nodes ~descent ~path json =
   enter_node descent;
   match json with
   | Json_ast.Bool _ | Json_ast.String _ | Json_ast.Null -> ()
-  | Json_ast.Number _ -> refuse 10 ~path "bare JSON number at %s" path
+  | Json_ast.Number _ -> ()
   | Json_ast.Array items ->
       List.iteri
         (fun i item ->
-          walk_value ~descent ~path:(child path (string_of_int i)) item)
+          count_nodes ~descent ~path:(child path (string_of_int i)) item)
         items
-  | Json_ast.Object members -> (
-      check_duplicates ~base:path members;
-      let hash_members =
-        List.filter
-          (fun (key, _) -> String.length key > 0 && key.[0] = '#')
-          members
+  | Json_ast.Object [ ("#unserializable", _) ] ->
+      refuse 11 ~path "#unserializable value at %s" path
+  | Json_ast.Object members ->
+      let exact_two =
+        List.length members = 2
+        && List.mem_assoc "tag" members
+        && List.mem_assoc "value" members
       in
-      match hash_members with
-      | [] ->
-          let exact_two =
-            List.length members = 2
-            && List.mem_assoc "tag" members
-            && List.mem_assoc "value" members
-          in
-          if exact_two then
-            (* A variant payload is a value position only when the tag is a
-            string; a non-string tag is the typed phase's malformed-variant
-            refusal. *)
-            match List.assoc_opt "tag" members with
-            | Some (Json_ast.String _) ->
-                walk_value ~descent ~path:(child path "value")
-                  (List.assoc "value" members)
-            | _ -> ()
-          else
-            List.iter
-              (fun (key, value) ->
-                walk_value ~descent ~path:(child path key) value)
-              members
-      | [ (key, value) ] -> (
-          if List.length members > 1 then
-            refuse 9 ~path
-              "the # constructor %s at %s appears beside other object members"
-              key path;
-          match key with
-          | "#bigint" -> (
-              match value with
-              | Json_ast.String text when is_decimal_text text -> ()
-              | _ ->
-                  refuse 10 ~path "#bigint at %s is not a decimal string" path)
-          | "#tup" | "#set" -> (
-              match value with
-              | Json_ast.Array items ->
-                  List.iteri
-                    (fun i item ->
-                      walk_value ~descent
-                        ~path:(child path (string_of_int i))
-                        item)
-                    items
-              | _ -> refuse 10 ~path "%s at %s is not an array" key path)
-          | "#map" -> (
-              match value with
-              | Json_ast.Array entries ->
-                  List.iteri
-                    (fun i entry ->
-                      match entry with
-                      | Json_ast.Array [ k; v ] ->
-                          walk_value ~descent
-                            ~path:(child path (string_of_int i) ^ "/0")
-                            k;
-                          walk_value ~descent
-                            ~path:(child path (string_of_int i) ^ "/1")
-                            v
-                      | _ ->
-                          refuse 10 ~path
-                            "#map entry at %s is not a two-element array" path)
-                    entries
-              | _ -> refuse 10 ~path "#map at %s is not an array" path)
-          | "#unserializable" ->
-              refuse 11 ~path "#unserializable value at %s" path
-          | other -> refuse 9 ~path "unknown # constructor %s at %s" other path)
-      | _ ->
-          let names =
-            String.concat ", " (List.map (fun (key, _) -> key) hash_members)
-          in
-          refuse 9 ~path "more than one # key at %s: %s" path names)
+      if exact_two then
+        match List.assoc_opt "tag" members with
+        | Some (Json_ast.String _) ->
+            count_nodes ~descent ~path:(child path "value")
+              (List.assoc "value" members)
+        | _ -> ()
+      else
+        List.iter
+          (fun (key, value) ->
+            count_nodes ~descent ~path:(child path key) value)
+          members
 
 (** True when [needle] occurs in [text]; an empty needle matches. *)
 let contains_text text needle =
@@ -700,6 +1031,8 @@ type parsed = {
   unknown_top_level_fields : string list;
   source_mismatch : bool;
   metas : Json_ast.t option array;
+  lib_root : Itf.Json_ast.t;
+  mutable cache : (string list * Itf.Reader.trace) option;
 }
 
 (** Build a decode-stage refusal from its class, message, path and offset. *)
@@ -714,12 +1047,14 @@ let refusal klass detail path offset =
     names it. *)
 let caught_refusal (klass, detail, path, offset) =
   let suffix =
-    match (path, offset) with
-    | Some path, Some offset -> Printf.sprintf " at %s (byte %d)" path offset
-    | Some path, None ->
-        if contains_text detail path then "" else Printf.sprintf " at %s" path
-    | None, Some offset -> Printf.sprintf " (byte %d)" offset
-    | None, None -> ""
+    match path with
+    | Some path when not (contains_text detail path) ->
+        Printf.sprintf " at %s%s" path
+          (match offset with Some offset -> Printf.sprintf " (byte %d)" offset | None -> "")
+    | Some _ -> (
+        match offset with Some offset -> Printf.sprintf " (byte %d)" offset | None -> "")
+    | None -> (
+        match offset with Some offset -> Printf.sprintf " (byte %d)" offset | None -> "")
   in
   let message =
     if klass = 0 then Printf.sprintf "decode: %s%s" detail suffix
@@ -727,13 +1062,47 @@ let caught_refusal (klass, detail, path, offset) =
   in
   refusal klass message path offset
 
-(* The structural phase. It parses the document and applies every check that
-   needs no declaration types: the top-level and state shapes, the metadata,
-   the loop index and the strict-source rule. The typed value phase below
-   consumes the result once the declaration types are derived. *)
+(** Map a library parse error to the anchor's class 1 or class 14 wording. *)
+let parse_error_refusal (error : Itf.Json.error) =
+  let offset = error.Itf.Json.offset in
+  match error.Itf.Json.kind with
+  | Itf.Json.Invalid_utf8 ->
+      refusal 14
+        (Printf.sprintf "decode: class 14: invalid UTF-8 at byte %d" offset)
+        None (Some offset)
+  | Itf.Json.Trailing_data ->
+      refusal 1
+        (Printf.sprintf "decode: class 1: trailing data at byte %d" offset)
+        None (Some offset)
+  | Itf.Json.Empty_document | Itf.Json.Truncated_input ->
+      refusal 1
+        (Printf.sprintf "decode: class 1: truncated JSON at byte %d" offset)
+        None (Some offset)
+  | _ ->
+      refusal 1
+        (Printf.sprintf "decode: class 1: not JSON at byte %d: %s" offset
+           error.Itf.Json.message)
+        None (Some offset)
 
-(** Parse [raw] and apply every check that needs no declaration type: the
-    top-level and state shapes, metadata, loop index and strict-source rule.
+let dedupe names =
+  let seen = Hashtbl.create 16 in
+  List.filter
+    (fun name ->
+      if Hashtbl.mem seen name then false
+      else (
+        Hashtbl.add seen name ();
+        true))
+    names
+
+(* The structural phase. It parses the document through the library and runs
+   the library's trace-structure pass over a shape-only copy of the tree. The
+   copy keeps every state member name so duplicate detection still covers an
+   ignored key, and replaces each state value with a boolean so the pass does
+   not decode a value the consumer would leave unread. The anchor keeps the
+   policy checks: the empty-state rule, the loop range, the non-empty params
+   rule, the ordinal clauses and the strict-source rule. *)
+
+(** Parse [raw] and apply every check that needs no declaration type.
     Returns the parsed trace, or [Error] with the first refusal. *)
 let preparse_at ?spec_path ?(strict_source = false) ?deadline_at (raw : string)
     : (parsed, refusal) result =
@@ -744,118 +1113,53 @@ let preparse_at ?spec_path ?(strict_source = false) ?deadline_at (raw : string)
   if deadline_expired deadline_at then
     error 0 "decode: the deadline expired before the document parse" None None
   else
-    match Json_parse.parse raw with
-    | Error parse_error ->
-        if parse_error.Json_parse.kind = Json_parse.Utf8 then
-          error 14
-            (Printf.sprintf "decode: class 14: invalid UTF-8 at byte %d"
-               parse_error.offset)
-            None (Some parse_error.offset)
-        else if parse_error.message = "trailing data" then
-          error 1
-            (Printf.sprintf "decode: class 1: trailing data at byte %d"
-               parse_error.offset)
-            None (Some parse_error.offset)
-        else if
-          parse_error.message = "unexpected end of input"
-          || parse_error.message = "empty document"
-        then
-          error 1
-            (Printf.sprintf "decode: class 1: truncated JSON at byte %d"
-               parse_error.offset)
-            None (Some parse_error.offset)
-        else
-          error 1
-            (Printf.sprintf "decode: class 1: not JSON at byte %d: %s"
-               parse_error.offset parse_error.message)
-            None (Some parse_error.offset)
-    | Ok root -> (
+    match Itf.Json.parse raw with
+    | Error parse_error -> Error (parse_error_refusal parse_error)
+    | Ok lib_root -> (
         try
           check_deadline deadline_at "after the document parse";
+          let root = Lib.to_json lib_root in
+          let trace =
+            match Itf.Reader.decode_trace (Lib.shape_tree lib_root) with
+            | Ok trace -> trace
+            | Error refusal -> raise (Lib.refusal refusal ~root ~decls:[])
+          in
           let members =
             match root with
             | Json_ast.Object members -> members
             | _ -> refuse 2 "top level is not an object"
           in
-          check_duplicates ~base:"" members;
-          let known = [ "vars"; "states"; "#meta"; "loop"; "params" ] in
-          let unknown_top_level_fields =
-            List.sort_uniq String.compare
-              (List.filter_map
-                 (fun (key, _) -> if List.mem key known then None else Some key)
-                 members)
-          in
-          let vars =
-            match List.assoc_opt "vars" members with
-            | Some (Json_ast.Array items) ->
-                let names =
-                  List.mapi
-                    (fun i item ->
-                      check_deadline deadline_at "during the typed descent";
-                      match item with
-                      | Json_ast.String s -> s
-                      | _ ->
-                          refuse 2
-                            ~path:(Printf.sprintf "vars/%d" i)
-                            "vars element %d at vars/%d is not a string" i i)
-                    items
-                in
-                let seen = Hashtbl.create 16 in
-                let deduped =
-                  List.filter
-                    (fun name ->
-                      (not (Hashtbl.mem seen name))
-                      &&
-                      (Hashtbl.add seen name ();
-                       true))
-                    names
-                in
-                (match deduped with
-                | [] -> refuse 15 ~path:"vars" "vars is empty"
-                | _ -> ());
-                List.iteri
-                  (fun i name ->
-                    if name = "" then
-                      refuse 15
-                        ~path:(Printf.sprintf "vars/%d" i)
-                        "vars contains an empty name at vars/%d" i)
-                  deduped;
-                deduped
-            | Some _ -> refuse 2 ~path:"vars" "vars must be an array"
-            | None -> refuse 2 ~path:"vars" "vars is missing"
-          in
+          if trace.Itf.Reader.states = [] then
+            refuse 3 ~path:"states" "states is empty";
+          let vars = dedupe trace.Itf.Reader.vars in
           let state_items =
             match List.assoc_opt "states" members with
-            | Some (Json_ast.Array []) ->
-                refuse 3 ~path:"states" "states is empty"
             | Some (Json_ast.Array items) -> items
-            | Some _ -> refuse 2 ~path:"states" "states must be an array"
-            | None -> refuse 2 ~path:"states" "states is missing"
+            | _ -> []
           in
           let meta =
-            match List.assoc_opt "#meta" members with
+            match trace.Itf.Reader.meta with
             | None -> empty_meta
-            | Some (Json_ast.Object meta_members) ->
-                check_duplicates ~base:"#meta" meta_members;
-                {
-                  format = string_option "format" meta_members;
-                  source = string_option "source" meta_members;
-                  status = string_option "status" meta_members;
-                  description = string_option "description" meta_members;
-                  timestamp = string_option "timestamp" meta_members;
-                  source_type = non_string_type "source" meta_members;
-                  status_type = non_string_type "status" meta_members;
-                }
-            | Some _ ->
-                refuse 2 ~path:"#meta" "top-level #meta must be an object"
+            | Some node -> (
+                match Lib.to_json node with
+                | Json_ast.Object meta_members ->
+                    {
+                      format = string_option "format" meta_members;
+                      source = string_option "source" meta_members;
+                      status = string_option "status" meta_members;
+                      description = string_option "description" meta_members;
+                      timestamp = string_option "timestamp" meta_members;
+                      source_type = non_string_type "source" meta_members;
+                      status_type = non_string_type "status" meta_members;
+                    }
+                | _ -> empty_meta)
           in
           let state_count = List.length state_items in
           let loop =
-            match List.assoc_opt "loop" members with
+            match trace.Itf.Reader.loop with
             | None -> None
-            | Some (Json_ast.Number raw_number)
-              when Json_ast.number_is_integer raw_number -> (
-                match float_to_int (float_of_string raw_number) with
+            | Some text -> (
+                match float_to_int (float_of_string text) with
                 | Some value when value >= 0 && value < state_count ->
                     Some value
                 | Some value ->
@@ -864,19 +1168,13 @@ let preparse_at ?spec_path ?(strict_source = false) ?deadline_at (raw : string)
                       (state_count - 1)
                 | None ->
                     refuse 7 ~path:"loop" "loop is outside the integer range")
-            | Some _ ->
-                refuse 7 ~path:"loop"
-                  "loop must be an integer in the state range"
           in
-          (match List.assoc_opt "params" members with
-          | None | Some (Json_ast.Array []) -> ()
-          | Some (Json_ast.Array _) ->
+          (match trace.Itf.Reader.params with
+          | None | Some [] -> ()
+          | Some _ ->
               refuse 8 ~path:"params"
                 "params must be an empty array; trace-level parameters have no \
-                 evaluation channel in this version"
-          | Some value ->
-              refuse 8 ~path:"params" "params must be an array, got %s"
-                (Json_ast.type_name value));
+                 evaluation channel in this version");
           if strict_source then
             begin match meta.source with
             | Some source -> (
@@ -901,41 +1199,23 @@ let preparse_at ?spec_path ?(strict_source = false) ?deadline_at (raw : string)
             | Some source, Some path -> source <> path
             | _ -> false
           in
-          let indices = Array.make state_count None in
-          let metas = Array.make state_count None in
-          List.iteri
-            (fun i item ->
-              check_deadline deadline_at "during the structural state pass";
-              match item with
-              | Json_ast.Object state_members -> (
-                  let base = Printf.sprintf "states/%d" i in
-                  check_duplicates ~base state_members;
-                  match List.assoc_opt "#meta" state_members with
-                  | None -> ()
-                  | Some (Json_ast.Object meta_members) -> (
-                      check_duplicates ~base:(base ^ "/#meta") meta_members;
-                      metas.(i) <- Some (Json_ast.Object meta_members);
-                      match List.assoc_opt "index" meta_members with
-                      | None -> ()
-                      | Some (Json_ast.Number raw_index)
-                        when Json_ast.number_is_integer raw_index -> (
-                          match float_to_int (float_of_string raw_index) with
-                          | Some value -> indices.(i) <- Some value
-                          | None ->
-                              refuse 6 ~path:(base ^ "/#meta")
-                                "#meta.index at %s is outside the integer range"
-                                base)
-                      | Some _ ->
-                          refuse 6 ~path:(base ^ "/#meta")
-                            "#meta.index at %s is not an integer" base)
-                  | Some _ ->
-                      refuse 6 ~path:(base ^ "/#meta")
-                        "#meta at %s is not an object" base)
-              | _ ->
-                  refuse 4
-                    ~path:(Printf.sprintf "states/%d" i)
-                    "state at states/%d is not an object" i)
-            state_items;
+          let indices =
+            Array.of_list
+              (List.mapi
+                 (fun i (state : Itf.Reader.state) ->
+                   match state.index with
+                   | None -> None
+                   | Some text -> (
+                       match float_to_int (float_of_string text) with
+                       | Some value -> Some value
+                       | None ->
+                           refuse 6
+                             ~path:(Printf.sprintf "states/%d/#meta" i)
+                             "#meta.index at states/%d is outside the integer \
+                              range"
+                             i))
+                 trace.Itf.Reader.states)
+          in
           let any_index = Array.exists (fun value -> value <> None) indices in
           if any_index then
             Array.iteri
@@ -955,6 +1235,17 @@ let preparse_at ?spec_path ?(strict_source = false) ?deadline_at (raw : string)
                          position %d"
                         i index i)
               indices;
+          let metas =
+            Array.of_list
+              (List.map
+                 (fun (state : Itf.Reader.state) ->
+                   Option.map Lib.to_json state.meta)
+                 trace.Itf.Reader.states)
+          in
+          let unknown_top_level_fields =
+            List.sort_uniq String.compare
+              (List.map fst trace.Itf.Reader.extras)
+          in
           Ok
             {
               sha256;
@@ -965,25 +1256,30 @@ let preparse_at ?spec_path ?(strict_source = false) ?deadline_at (raw : string)
               unknown_top_level_fields;
               source_mismatch;
               metas;
+              lib_root;
+              cache = None;
             }
         with Refuse (klass, detail, path, offset) ->
           Error (caught_refusal (klass, detail, path, offset)))
 
 (* The structural value pass: the declared names are readable from the IR
    before any type is resolved, so the type-independent refusals inside a
-   declared value land at stage decode ahead of every resolution refusal
-   (R44). When no declaration name is derivable the trace's own vars array
-   bounds the walk; the typed phase still checks the real declarations. *)
+   declared value land at stage decode ahead of every resolution refusal. The
+   library decodes the declared values; the walk below keeps the deadline
+   accounting and the node count. *)
 
 (** Walk the declared [names]' values through every state of [parsed], returning
-    [Error] with the first structural refusal. [now] is the clock the deadline
-    is read from and [stats] the counters the pass records into; both exist so a
-    test can script the expiry and read the node counts, and neither changes
-    what a default call does. *)
+    [Error] with the first refusal. [now] is the clock the deadline is read from
+    and [stats] the counters the pass records into. *)
 let decode_structural_at ?deadline_at ?(now = Unix.gettimeofday)
-    ?(stats = fresh_stats ()) ~names (parsed : parsed) : (unit, refusal) result
-    =
+    ?(stats = fresh_stats ()) ?(decls = []) ~names (parsed : parsed) :
+    (unit, refusal) result =
   try
+    let root = Lib.value_tree ~names parsed.lib_root in
+    (match Itf.Reader.decode_trace root with
+    | Ok trace -> parsed.cache <- Some (names, trace)
+    | Error refusal ->
+        raise (Lib.refusal refusal ~root:(Lib.to_json root) ~decls));
     let descent = { deadline_at; now; stats } in
     List.iteri
       (fun i item ->
@@ -995,7 +1291,7 @@ let decode_structural_at ?deadline_at ?(now = Unix.gettimeofday)
                 match List.assoc_opt name state_members with
                 | None -> ()
                 | Some value ->
-                    walk_value ~descent
+                    count_nodes ~descent
                       ~path:(Printf.sprintf "states/%d/%s" i name)
                       value)
               names
@@ -1012,9 +1308,7 @@ let decode_structural_at ?deadline_at ?(now = Unix.gettimeofday)
 
 (** Decode and type-check each declared variable's value in every state of
     [parsed] and return the trace, or [Error] with the first refusal. A
-    duplicated IR table key is refused when every declaration type resolved.
-    [now] is the clock the deadline is read from and [stats] the counters the
-    pass records into; see [decode_structural_at]. *)
+    duplicated IR table key is refused when every declaration type resolved. *)
 let decode_typed_at ?deadline_at ?(now = Unix.gettimeofday)
     ?(stats = fresh_stats ()) ?(duplicates = []) ~decls (parsed : parsed) :
     (trace, refusal) result =
@@ -1033,14 +1327,26 @@ let decode_typed_at ?deadline_at ?(now = Unix.gettimeofday)
            determined"
           key
     | _ -> ());
-    let descent = { deadline_at; now; stats } in
     let declared_names = List.map fst decls in
+    let lib_trace =
+      match parsed.cache with
+      | Some (cached_names, trace) when cached_names = declared_names -> trace
+      | _ ->
+          let root = Lib.value_tree ~names:declared_names parsed.lib_root in
+          (match Itf.Reader.decode_trace root with
+          | Ok trace -> trace
+          | Error refusal ->
+              raise (Lib.refusal refusal ~root:(Lib.to_json root) ~decls))
+    in
+    let descent = { deadline_at; now; stats } in
+    let lib_states = Array.of_list lib_trace.Itf.Reader.states in
     let states =
       List.mapi
         (fun i item ->
           check_deadline ~now deadline_at "during the typed descent";
           match item with
           | Json_ast.Object state_members ->
+              let lib_state = lib_states.(i) in
               let values =
                 List.map
                   (fun (name, ty) ->
@@ -1051,8 +1357,20 @@ let decode_typed_at ?deadline_at ?(now = Unix.gettimeofday)
                           "declared variable %s is missing from state %d at \
                            states/%d/%s"
                           name i i name
-                    | Some value_json ->
+                    | Some _ ->
                         let path = Printf.sprintf "states/%d/%s" i name in
+                        let lib_value =
+                          match
+                            List.assoc_opt name lib_state.Itf.Reader.values
+                          with
+                          | Some value -> value
+                          | None ->
+                              refuse 5 ~path
+                                "declared variable %s is missing from state %d \
+                                 at states/%d/%s"
+                                name i i name
+                        in
+                        let value_json = Lib.value_to_json lib_value in
                         let value =
                           decode_value ~descent ~ty:(Some ty) ~path value_json
                         in
@@ -1109,8 +1427,9 @@ let decode_typed ?deadline ?duplicates ~decls parsed =
 
 (** [decode_structural_at] taking a remaining duration in seconds rather than an
     absolute deadline. *)
-let decode_structural ?deadline ~names parsed =
-  decode_structural_at ?deadline_at:(absolute_deadline deadline) ~names parsed
+let decode_structural ?deadline ?decls ~names parsed =
+  decode_structural_at ?deadline_at:(absolute_deadline deadline) ?decls ~names
+    parsed
 
 (** Run the structural, value and typed phases in order over [raw] and return
     the trace, or the first refusal. The value walk takes the declared names,
@@ -1124,6 +1443,6 @@ let decode ?spec_path ?strict_source ?deadline ?duplicates ~decls (raw : string)
       let names =
         match List.map fst decls with [] -> parsed.vars | names -> names
       in
-      match decode_structural_at ?deadline_at ~names parsed with
+      match decode_structural_at ?deadline_at ~decls ~names parsed with
       | Error refusal -> Error refusal
       | Ok () -> decode_typed_at ?deadline_at ?duplicates ~decls parsed)

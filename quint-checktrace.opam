@@ -12,6 +12,7 @@ bug-reports: "https://github.com/Mimosa-Grove/quint-checktrace/issues"
 depends: [
   "ocaml"
   "dune" {>= "3.17"}
+  "itf-ocaml"
   "cmdliner"
   "alcotest"
   "qcheck"

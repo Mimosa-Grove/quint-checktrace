@@ -21,4 +21,4 @@
   report
   cli
   gate)
- (libraries unix))
+ (libraries unix itf-ocaml.itf))
