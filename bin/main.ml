@@ -112,24 +112,31 @@ let () =
                   | Error refusal ->
                       fail (Failure.make "decode" "%s" refusal.Decoder.message)
                   | Ok parsed -> (
-                      (* The names-only derivation runs before the typed phase so a
-                   value the structural walk refuses reports at stage decode
-                   ahead of any resolution refusal (R44). When the IR yields no
-                   names the trace's own vars array bounds the walk. *)
+                      (* The declared types resolve before the structural walk so
+                   the type-dependent class rows match the library API at the
+                   same positions. A resolution refusal is held until the
+                   structural walk passes, which keeps every decode refusal at
+                   stage decode ahead of any resolution refusal (R44). When the
+                   IR yields no names the trace's own vars array bounds the
+                   walk. *)
                       let names =
                         match Resolver.declaration_names ir ~main with
                         | Ok names -> names
                         | Error _ -> parsed.Decoder.vars
                       in
+                      let decls = Resolver.variable_decls ir ~main in
+                      let structural_decls =
+                        match decls with Ok decls -> decls | Error _ -> []
+                      in
                       match
-                        Decoder.decode_structural ~names
+                        Decoder.decode_structural ~names ~decls:structural_decls
                           ~deadline:(remaining ()) parsed
                       with
                       | Error refusal ->
                           fail
                             (Failure.make "decode" "%s" refusal.Decoder.message)
                       | Ok () -> (
-                          match Resolver.variable_decls ir ~main with
+                          match decls with
                           | Error message ->
                               fail (Failure.make "resolve" "%s" message)
                           | Ok decls -> (
