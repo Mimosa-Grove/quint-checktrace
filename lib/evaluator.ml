@@ -213,37 +213,72 @@ let run_request evaluator ?(timeout = 30.0) request =
         (Failure.make "evaluate" "the evaluator exited with status %s: %s" code
            (String.trim output))
 
-(** Encode a decoded value into the JSON form the evaluator accepts, tagging
-    integers, tuples, sets, maps and variants as the protocol requires. Record
-    fields are sorted by name. *)
-let rec encode_value = function
-  | Itf_value.Bool value -> Json_ast.Bool value
-  | Itf_value.Str value -> Json_ast.String value
-  | Itf_value.Int text -> Json_ast.Object [ ("#bigint", Json_ast.String text) ]
-  | Itf_value.List items -> Json_ast.Array (List.map encode_value items)
-  | Itf_value.Tuple items ->
-      Json_ast.Object [ ("#tup", Json_ast.Array (List.map encode_value items)) ]
-  | Itf_value.Set items ->
-      Json_ast.Object [ ("#set", Json_ast.Array (List.map encode_value items)) ]
-  | Itf_value.Map entries ->
-      Json_ast.Object
-        [
-          ( "#map",
-            Json_ast.Array
-              (List.map
-                 (fun (key, value) ->
-                   Json_ast.Array [ encode_value key; encode_value value ])
-                 entries) );
-        ]
-  | Itf_value.Record fields ->
-      Json_ast.Object
-        (List.map
-           (fun (name, value) -> (name, encode_value value))
-           (List.sort (fun (a, _) (b, _) -> String.compare a b) fields))
-  | Itf_value.Variant (tag, payload) ->
-      Json_ast.Object
-        [ ("tag", Json_ast.String tag); ("value", encode_value payload) ]
-  | Itf_value.Unit -> Json_ast.Object [ ("tag", Json_ast.String "UNIT") ]
+(** The typed pass owns the integer reading: the evaluator parses canonical
+    decimal text, and the library writer refuses a non-canonical spelling, so a
+    decoded integer is rendered in canonical text. *)
+let canonical_integer text =
+  let length = String.length text in
+  let negative = length > 0 && text.[0] = '-' in
+  let start = if negative then 1 else 0 in
+  let index = ref start in
+  while !index < length - 1 && text.[!index] = '0' do
+    incr index
+  done;
+  let digits = String.sub text !index (length - !index) in
+  if digits = "0" then "0"
+  else if negative then "-" ^ digits
+  else digits
+
+(** The library value behind a decoded value. Every value here comes from the
+    library reader or from the typed pass over a library-validated value, so it
+    is inside the library's contract; a conversion failure is a programming
+    error. *)
+let library_value (value : Itf_value.t) : Itf.Value.t =
+  let open Itf.Value in
+  let accepted = function
+    | Ok value -> value
+    | Error error ->
+        invalid_arg
+          (Printf.sprintf "value outside the library contract: %s"
+             (kind_name error.kind))
+  in
+  let rec convert = function
+    | Itf_value.Bool value -> bool value
+    | Itf_value.Str text -> accepted (string text)
+    | Itf_value.Int text -> accepted (bigint_of_text (canonical_integer text))
+    | Itf_value.List items -> list (List.map convert items)
+    | Itf_value.Tuple items -> tuple (List.map convert items)
+    | Itf_value.Set items -> set (List.map convert items)
+    | Itf_value.Map entries ->
+        accepted
+          (map
+             (List.map
+                (fun (key, value) -> [ convert key; convert value ])
+                entries))
+    | Itf_value.Record fields ->
+        accepted
+          (record
+             (List.map (fun (name, value) -> (name, convert value)) fields))
+    | Itf_value.Variant (tag, payload) -> variant tag (convert payload)
+    | Itf_value.Unit -> unit
+  in
+  convert value
+
+(** Encode a decoded value through the library writer, so the evaluator request
+    and the report carry the writer's canonical bytes. *)
+let encode_value value =
+  let bytes =
+    match Itf.Writer.write_value (library_value value) with
+    | Ok bytes -> bytes
+    | Error error ->
+        invalid_arg
+          (Printf.sprintf "value outside the library contract: %s"
+             (Itf.Value.kind_name error.kind))
+  in
+  match Json_parse.parse bytes with
+  | Ok json -> json
+  | Error error ->
+      invalid_arg (Printf.sprintf "writer bytes are not JSON: %s" error.message)
 
 (** Build the state object of a request: each declared field carries its encoded
     value, or an empty object when the state does not hold it, all under a

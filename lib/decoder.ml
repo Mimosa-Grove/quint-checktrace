@@ -999,6 +999,10 @@ module Lib = struct
             Printf.sprintf "a record field name starts with # at %s: %s" path
               (hash_key_at root path),
             Some path )
+      | Itf.Reader.Ambiguous_record_shape ->
+          (* Class 13 is the class this checker reports for a record-shaped
+             value at a position whose declared type rejects it. *)
+          (13, Printf.sprintf "ambiguous record shape at %s" path, Some path)
       | Itf.Reader.Bare_number ->
           (10, Printf.sprintf "bare JSON number at %s" path, Some path)
       | Itf.Reader.Set_shape ->

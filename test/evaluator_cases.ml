@@ -647,6 +647,75 @@ let test_binary_missing_evaluator () =
     (stage_named "evaluator" capture.output);
   check_tokens "missing evaluator" [ "/nonexistent" ] capture.output
 
+let test_writer_rendering () =
+  let lib_int text =
+    match Itf.Value.bigint_of_text text with
+    | Ok value -> value
+    | Error _ -> Alcotest.fail "test integer is not grammar-legal"
+  in
+  let lib_string text =
+    match Itf.Value.string text with
+    | Ok value -> value
+    | Error _ -> Alcotest.fail "test string is not UTF-8"
+  in
+  let lib_record fields =
+    match Itf.Value.record fields with
+    | Ok value -> value
+    | Error error ->
+        Alcotest.fail
+          ("test record: " ^ Itf.Value.kind_name error.Itf.Value.kind)
+  in
+  let lib_map entries =
+    match Itf.Value.map entries with
+    | Ok value -> value
+    | Error error -> Alcotest.fail ("test map: " ^ Itf.Value.kind_name error.kind)
+  in
+  let cases =
+    [
+      ( "record field order",
+        Itf_value.Record
+          [ ("b", Itf_value.Int "1"); ("a", Itf_value.Bool true) ],
+        lib_record
+          [ ("b", lib_int "1"); ("a", Itf.Value.bool true) ] );
+      ( "set rendered order",
+        Itf_value.Set [ Itf_value.Int "2"; Itf_value.Int "1" ],
+        Itf.Value.set [ lib_int "2"; lib_int "1" ] );
+      ( "map rendered order",
+        Itf_value.Map
+          [
+            (Itf_value.Str "b", Itf_value.Int "2");
+            (Itf_value.Str "a", Itf_value.Int "1");
+          ],
+        lib_map
+          [
+            [ lib_string "b"; lib_int "2" ];
+            [ lib_string "a"; lib_int "1" ];
+          ] );
+      ( "variant payload",
+        Itf_value.Variant
+          ("Some", Itf_value.Tuple [ Itf_value.Str "x"; Itf_value.Int "1" ]),
+        Itf.Value.variant "Some"
+          (Itf.Value.tuple [ lib_string "x"; lib_int "1" ]) );
+      ( "nested record",
+        Itf_value.List
+          [ Itf_value.Record [ ("y", Itf_value.Bool false); ("x", Itf_value.Unit) ] ],
+        Itf.Value.list
+          [ lib_record [ ("y", Itf.Value.bool false); ("x", Itf.Value.unit) ] ] );
+    ]
+  in
+  List.iter
+    (fun (label, anchor, library) ->
+      let expected =
+        match Itf.Writer.write_value library with
+        | Ok bytes -> bytes
+        | Error error ->
+            Alcotest.fail
+              (label ^ ": library write: " ^ Itf.Value.kind_name error.kind)
+      in
+      let actual = Json_writer.to_string (Evaluator.encode_value anchor) in
+      Alcotest.(check string) label expected actual)
+    cases
+
 let suite =
   [
     Alcotest.test_case "missing evaluator" `Quick test_missing_evaluator;
@@ -658,6 +727,7 @@ let suite =
     Alcotest.test_case "panic mapping" `Quick test_panic_mapping;
     Alcotest.test_case "timeout mapping" `Quick test_timeout_mapping;
     Alcotest.test_case "request state" `Quick test_request_state;
+    Alcotest.test_case "writer rendering" `Quick test_writer_rendering;
     Alcotest.test_case "response mapping" `Quick test_response_mapping;
     Alcotest.test_case "evaluation fixtures" `Quick test_evaluation_fixtures;
     Alcotest.test_case "loop counts" `Quick test_loop_counts;
