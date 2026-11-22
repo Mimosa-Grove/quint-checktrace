@@ -125,6 +125,70 @@ let test_cli_record_accepts () =
   check_cli_refusal "cli: structural refusal class-free at an accepting record"
     [ spec; trace; "--main=RecAccept"; "--invariant=ok" ]
 
+let check_cli_accepts label args =
+  let capture = run_cli args in
+  Alcotest.(check bool) (label ^ ": exits 0") true (capture.Proc.status = Some 0)
+
+let check_cli_refusal_at label ~expected_class ~path args =
+  let capture = run_cli args in
+  Alcotest.(check bool) (label ^ ": exits 2") true (capture.Proc.status = Some 2);
+  Alcotest.(check bool)
+    (label ^ ": stage decode")
+    true
+    (Evaluator_cases.stage_named "decode" capture.Proc.output);
+  Alcotest.(check bool)
+    (Printf.sprintf "%s: class %d" label expected_class)
+    true
+    (Corpus_support.contains_sub capture.Proc.output
+       (Printf.sprintf "class %d" expected_class));
+  Alcotest.(check bool)
+    (label ^ ": path " ^ path)
+    true
+    (Corpus_support.contains_sub capture.Proc.output path)
+
+let list_int_spec () =
+  Filename.concat (Corpus_support.fixtures_dir ()) "class13-list-element.qnt"
+
+let list_args = [ "--main=ListInt"; "--invariant=ok" ]
+
+let list_trace value =
+  Printf.sprintf
+    "{\"vars\":[\"l\"],\"states\":[{\"#meta\":{\"index\":0},\"l\":%s}]}" value
+
+let test_cli_nested_non_canonical_int () =
+  let trace =
+    Filename.concat (Evaluator_cases.temp_dir ()) "listint-noncanonical.itf.json"
+  in
+  write_file trace (list_trace "[{\"#bigint\":\"007\"}]");
+  check_cli_refusal_at "cli: nested non-canonical integer text" ~expected_class:12
+    ~path:"states/0/l/0" ([ list_int_spec (); trace ] @ list_args)
+
+let test_cli_nested_structural_int () =
+  let trace =
+    Filename.concat (Evaluator_cases.temp_dir ()) "listint-structural.itf.json"
+  in
+  write_file trace (list_trace ("[" ^ malformed_shape ^ "]"));
+  check_cli_refusal_at "cli: nested structural refusal at int" ~expected_class:12
+    ~path:"states/0/l/0" ([ list_int_spec (); trace ] @ list_args)
+
+let test_cli_nested_null_shape () =
+  let trace =
+    Filename.concat (Evaluator_cases.temp_dir ()) "listint-nullshape.itf.json"
+  in
+  write_file trace
+    (list_trace "[{\"s\":null,\"e\":{\"#bigint\":\"0\"},\"c\":[]}]");
+  check_cli_refusal_at "cli: nested null inside the integer shape"
+    ~expected_class:12 ~path:"states/0/l/0"
+    ([ list_int_spec (); trace ] @ list_args)
+
+let test_cli_nested_accepted () =
+  let trace =
+    Filename.concat (Evaluator_cases.temp_dir ()) "listint-accepted.itf.json"
+  in
+  write_file trace (list_trace "[{\"#bigint\":\"1\"},{\"#bigint\":\"2\"}]");
+  check_cli_accepts "cli: nested well-formed list accepted"
+    ([ list_int_spec (); trace ] @ list_args)
+
 let suite =
   [
     Alcotest.test_case "malformed variant position" `Quick
@@ -141,4 +205,12 @@ let suite =
       test_cli_structural_int;
     Alcotest.test_case "CLI class-free record refusal" `Quick
       test_cli_record_accepts;
+    Alcotest.test_case "CLI nested non-canonical int text" `Quick
+      test_cli_nested_non_canonical_int;
+    Alcotest.test_case "CLI nested structural refusal at int" `Quick
+      test_cli_nested_structural_int;
+    Alcotest.test_case "CLI nested null inside the shape" `Quick
+      test_cli_nested_null_shape;
+    Alcotest.test_case "CLI nested well-formed list accepted" `Quick
+      test_cli_nested_accepted;
   ]

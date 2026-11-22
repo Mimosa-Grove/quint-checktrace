@@ -788,11 +788,28 @@ module Lib = struct
         List.sort String.compare (List.map fst members) = [ "c"; "e"; "s" ]
     | _ -> false
 
+  let parent_path path =
+    match List.rev (split path) with
+    | _ :: rest -> String.concat "/" (List.rev rest)
+    | [] -> ""
+
+  let child_path path segment =
+    if path = "" then segment else path ^ "/" ^ segment
+
+  (* The shape object a member refusal belongs to: s and e drop one segment,
+     c drops itself, and a c element drops c and its index. *)
+  let shape_base path =
+    match List.rev (split path) with
+    | "s" :: _ | "e" :: _ | "c" :: _ -> Some (parent_path path)
+    | index :: "c" :: _ when int_of_string_opt index <> None ->
+        Some (parent_path (parent_path path))
+    | _ -> None
+
   let inside_shape root path =
-    match value_root path with
+    match shape_base path with
     | None -> false
-    | Some root_path -> (
-        match node_at root (split root_path) with
+    | Some base -> (
+        match node_at root (split base) with
         | Some node -> exact_shape node
         | None -> false)
 
@@ -831,11 +848,59 @@ module Lib = struct
         | _ -> None)
     | _ -> None
 
-  let declared_type decls path =
+  (* The declared type at a path, descended through the declared type the way
+     the typed pass descends: list and set elements, tuple slots, record
+     fields, map entry key or value, and a variant payload. The path is the
+     logical path the library reports, so the set, tuple and map rebasing is
+     already applied. *)
+  let rec type_at_segments root ty path segments =
+    match segments with
+    | [] -> Some ty
+    | segment :: rest -> (
+        let next = child_path path segment in
+        match ty with
+        | Ir_types.List item | Ir_types.Set item -> (
+            match int_of_string_opt segment with
+            | Some _ -> type_at_segments root item next rest
+            | None -> None)
+        | Ir_types.Tuple slots -> (
+            match int_of_string_opt segment with
+            | Some index -> (
+                match List.nth_opt slots index with
+                | Some slot -> type_at_segments root slot next rest
+                | None -> None)
+            | None -> None)
+        | Ir_types.Map (key, value) -> (
+            match rest with
+            | side :: more when side = "0" ->
+                type_at_segments root key (child_path next side) more
+            | side :: more when side = "1" ->
+                type_at_segments root value (child_path next side) more
+            | _ -> None)
+        | Ir_types.Record fields -> (
+            match List.assoc_opt segment fields with
+            | Some field -> type_at_segments root field next rest
+            | None -> None)
+        | Ir_types.Variant variants -> (
+            match (segment, node_at root (split path)) with
+            | "value", Some (Json_ast.Object members) -> (
+                match List.assoc_opt "tag" members with
+                | Some (Json_ast.String tag) -> (
+                    match List.assoc_opt tag variants with
+                    | Some payload -> type_at_segments root payload next rest
+                    | None -> None)
+                | _ -> None)
+            | _ -> None)
+        | _ -> None)
+
+  let type_at root decls path =
     match split path with
-    | "states" :: _index :: name :: rest -> (
+    | "states" :: index :: name :: rest -> (
         match List.assoc_opt name decls with
-        | Some ty -> Some (ty, rest)
+        | Some ty ->
+            type_at_segments root ty
+              (String.concat "/" [ "states"; index; name ])
+              rest
         | None -> None)
     | _ -> None
 
@@ -846,10 +911,10 @@ module Lib = struct
     match malformed_variant root path with
     | Some parent ->
         let klass, detail =
-          match declared_type decls parent with
-          | Some (Ir_types.Variant _, _) ->
+          match type_at root decls parent with
+          | Some (Ir_types.Variant _) ->
               (10, Printf.sprintf "variant tag at %s is not a string" parent)
-          | Some (Ir_types.Record _, _) ->
+          | Some (Ir_types.Record _) ->
               ( 16,
                 Printf.sprintf
                   "collision at %s: the object takes the tag/value keys and \
@@ -944,32 +1009,35 @@ module Lib = struct
           (10, Printf.sprintf "#map at %s is not an array" path, Some path)
       | Itf.Reader.Unserializable_shape ->
           (11, Printf.sprintf "#unserializable value at %s" path, Some path)
-      | Itf.Reader.Null_value ->
-          if inside_shape root path then
-            let base =
-              match value_root path with Some base -> base | None -> path
-            in
-            ( 12,
-              Printf.sprintf "null value inside the integer shape at %s" base,
-              Some base )
-          else (13, Printf.sprintf "null value at %s" path, Some path)
+      | Itf.Reader.Null_value -> (
+          match shape_base path with
+          | Some base when inside_shape root path ->
+              let klass =
+                match type_at root decls base with
+                | Some Ir_types.Int -> 12
+                | _ -> 13
+              in
+              ( klass,
+                Printf.sprintf "null value inside the integer shape at %s" base,
+                Some base )
+          | _ -> (13, Printf.sprintf "null value at %s" path, Some path))
       | Itf.Reader.Non_decimal_integer_text ->
           (10, Printf.sprintf "#bigint at %s is not a decimal string" path, Some path)
       | Itf.Reader.Non_canonical_integer_text ->
           let klass =
-            match declared_type decls path with
-            | Some (Ir_types.Int, _) -> 12
+            match type_at root decls path with
+            | Some Ir_types.Int -> 12
             | _ -> 13
           in
           (klass, Printf.sprintf "non-canonical integer text at %s" path, Some path)
       | Itf.Reader.Structural_bigint_shape ->
           let base =
-            match value_root path with Some base -> base | None -> path
+            match shape_base path with Some base -> base | None -> path
           in
           let klass =
-            match declared_type decls base with
-            | Some (Ir_types.Int, _) -> 12
-            | Some (ty, _) -> (
+            match type_at root decls base with
+            | Some Ir_types.Int -> 12
+            | Some ty -> (
                 match node_at root (split base) with
                 | Some node when accepts_json ty node -> 0
                 | _ -> 13)
