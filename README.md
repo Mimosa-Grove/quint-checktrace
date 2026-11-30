@@ -185,7 +185,10 @@ the forwarded state values. That object validates against
 
 ## The fixtures and the corpus
 
-Two different sets of evidence live in the repository.
+Two different sets of evidence back the checker. The fixtures live in
+this repository. The corpus specifications are fetched at test time
+from their own repository, and only their manifest, derivation records
+and recorded traces are committed here.
 
 `fixtures/` is the regression net: 125 edge fixtures and 8
 hand-verified fixtures, 134 specification files in all. Each fixture
