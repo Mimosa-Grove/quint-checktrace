@@ -1,3 +1,11 @@
+[@@@ocaml.text "/*"]
+
+(** Copyright 2026, Phill Clarke *)
+
+(** SPDX-License-Identifier: AGPL-3.0-or-later *)
+
+[@@@ocaml.text "/*"]
+
 (* Seed-controlled property over generated well-formed traces.
 
    The generator draws states, variables and invariants from the accepted
@@ -281,12 +289,12 @@ let shrink_trace trace =
   else
     let drop_var index =
       {
-        gvars = List.filteri (fun i _ -> i <> index) trace.gvars;
+        trace with
         gstates =
           List.map
             (fun values -> List.filteri (fun i _ -> i <> index) values)
             trace.gstates;
-        ginvariants = trace.ginvariants;
+        gvars = List.filteri (fun i _ -> i <> index) trace.gvars;
       }
     in
     QCheck.Iter.of_list (List.mapi (fun index _ -> drop_var index) trace.gvars)
@@ -498,7 +506,7 @@ type report = {
   first_reason : string option;
 }
 
-let law trace = statement trace
+let law = statement
 
 let first_shrunk ~cases seed =
   let cell =
@@ -625,9 +633,8 @@ let check_arity ~directory case =
             let token = string_of_int count in
             let length = String.length message and n = String.length token in
             let rec find index =
-              if index + n > length then false
-              else if String.sub message index n = token then true
-              else find (index + 1)
+              index + n <= length
+              && (String.sub message index n = token || find (index + 1))
             in
             find 0
           in

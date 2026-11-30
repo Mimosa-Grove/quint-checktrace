@@ -1,7 +1,7 @@
 (* Regression cells: the deadline checkpoints inside the value
    descent, the names-only pre-pass and the structural value walk, the single
    JSON path per diagnostic, the gate's named missing member, the duplicate IR
-   table key, and the totality generator's declaration reach.
+   table key and the totality generator's declaration reach.
    Licence: AGPL-3.0-or-later; see README.md. *)
 
 let contains = Corpus_support.contains_sub

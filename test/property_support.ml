@@ -1,9 +1,17 @@
+[@@@ocaml.text "/*"]
+
+(** Copyright 2026, Phill Clarke *)
+
+(** SPDX-License-Identifier: AGPL-3.0-or-later *)
+
+[@@@ocaml.text "/*"]
+
 (* Seed-controlled resolver property on the QCheck generator and shrinker.
 
    One seed initialises QCheck's random state, so the generated case sequence
    and the verdicts it produces are reproducible. The wrapper keeps the seed
    plumbing: it prints the seed, records the verdict digest for the same-seed
-   comparison, and keeps the first shrunk counter-example as a replay
+   comparison and keeps the first shrunk counter-example as a replay
    record. Licence: AGPL-3.0-or-later; see README.md. *)
 
 let default_seed = 20261115
@@ -32,11 +40,10 @@ let dedupe declarations =
   let seen = Hashtbl.create 8 in
   List.filter
     (fun declaration ->
-      if Hashtbl.mem seen declaration.name then false
-      else begin
-        Hashtbl.add seen declaration.name ();
-        true
-      end)
+      (not (Hashtbl.mem seen declaration.name))
+      &&
+      (Hashtbl.add seen declaration.name ();
+       true))
     declarations
 
 let gen_declaration =
@@ -117,9 +124,7 @@ let model_accepts case =
 let contains haystack needle =
   let n = String.length needle and h = String.length haystack in
   let rec scan i =
-    if i + n > h then false
-    else if String.sub haystack i n = needle then true
-    else scan (i + 1)
+    i + n <= h && (String.sub haystack i n = needle || scan (i + 1))
   in
   n = 0 || scan 0
 

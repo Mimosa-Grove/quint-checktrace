@@ -1,3 +1,11 @@
+[@@@ocaml.text "/*"]
+
+(** Copyright 2026, Phill Clarke *)
+
+(** SPDX-License-Identifier: AGPL-3.0-or-later *)
+
+[@@@ocaml.text "/*"]
+
 (* JSON document tree. Duplicate object member names are preserved so the
    decoder can refuse them at the depth where it decodes. Licence:
    AGPL-3.0-or-later; see README.md. *)

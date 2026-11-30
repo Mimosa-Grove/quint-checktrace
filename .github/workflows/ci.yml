@@ -4,28 +4,88 @@ on:
   push:
   pull_request:
 
+env:
+  QUINT_VERSION: "0.34.0"
+  QUINT_CORPUS_DIR: ".corpus"
+  QUINT_CORPUS_PIN: "a6ddb6445003727dbdcdf76aa6067dc7ba9399f7"
+
 jobs:
-  build:
+  build-and-test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - name: Install quint 0.33.1
-        run: npm install -g @informalsystems/quint@0.33.1
+      - name: Install quint 0.34.0 and assert the pin
+        run: |
+          npm install -g "@informalsystems/quint@${QUINT_VERSION}"
+          test "$(quint --version)" = "${QUINT_VERSION}"
       - uses: ocaml/setup-ocaml@v3
         with:
           ocaml-compiler: "5.3"
       - name: Install dependencies
-        run: opam install . --deps-only --with-test
+        run: |
+          opam install . --deps-only --with-test --yes
+          opam install --yes cmdliner alcotest qcheck ocamlformat.0.29.0 zanuda.2.0.0
+      - name: Install the pinned evaluator and assert its digest
+        run: |
+          mkdir -p "$HOME/.quint/rust-evaluator-v0.8.0"
+          cp .github/vendor/quint_evaluator-0.8.0-linux-x86_64 \
+            "$HOME/.quint/rust-evaluator-v0.8.0/quint_evaluator"
+          chmod +x "$HOME/.quint/rust-evaluator-v0.8.0/quint_evaluator"
+          expected=$(grep -o '"sha256": "[0-9a-f]*"' bin/evaluator-digests.json \
+            | cut -d'"' -f4)
+          actual=$(sha256sum "$HOME/.quint/rust-evaluator-v0.8.0/quint_evaluator" \
+            | cut -d' ' -f1)
+          test "$actual" = "$expected"
+      - name: Cache the corpus clone
+        uses: actions/cache@v4
+        with:
+          path: .corpus-cache
+          key: corpus-${{ env.QUINT_CORPUS_PIN }}
+      - name: Fetch the corpus
+        run: ./scripts/fetch-corpus.sh
       - name: Build
         run: opam exec -- dune build
-      - name: Install the pinned evaluator
-        run: |-
-          mkdir -p "$HOME/.quint/rust-evaluator-v0.7.1"
-          cp .github/vendor/quint_evaluator-0.7.1-linux-x86_64 \
-            "$HOME/.quint/rust-evaluator-v0.7.1/quint_evaluator"
-          chmod +x "$HOME/.quint/rust-evaluator-v0.7.1/quint_evaluator"
-      - name: Test
-        run: opam exec -- dune runtest
+      - name: Format
+        run: opam exec -- dune build @fmt
+      # Zanuda reads only compiled units; without the build it silently
+      # checks nothing.
+      - name: Build check units
+        run: opam exec -- dune build @check
+      - name: Lint
+        run: opam exec -- zanuda -dir .
+      - name: Suite and fixture regeneration
+        run: opam exec -- ./run_tests.sh
+      - name: Gate replay
+        run: |
+          opam exec -- _build/default/bin/main.exe --gate "$QUINT_CORPUS_DIR" \
+            test/corpus/manifest.json fixtures/hand-verified
+
+  spec-gate:
+    needs: build-and-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Install quint 0.34.0 and quint-audit
+        run: |
+          npm install -g "@informalsystems/quint@${QUINT_VERSION}"
+          test "$(quint --version)" = "${QUINT_VERSION}"
+      - uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: "5.3"
+      - name: Install quint-audit
+        run: |
+          opam pin add --yes quint-audit \
+            "git+https://github.com/Mimosa-Grove/quint-audit.git#c676e36"
+          opam install --yes quint-audit
+      - name: Specification gate
+        run: ./scripts/spec-gate.sh

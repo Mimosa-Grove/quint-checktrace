@@ -1,5 +1,7 @@
 .ci-cache/
 .ci-deps/
 .ci-probe/
+.corpus/
+.corpus-cache/
 _build/
 _apalache-out/

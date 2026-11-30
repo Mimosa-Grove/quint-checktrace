@@ -1,3 +1,11 @@
+[@@@ocaml.text "/*"]
+
+(** Copyright 2026, Phill Clarke *)
+
+(** SPDX-License-Identifier: AGPL-3.0-or-later *)
+
+[@@@ocaml.text "/*"]
+
 (* quint-checktrace - trace-to-specification conformance for Quint.
    Licence: AGPL-3.0-or-later; see README.md.
 

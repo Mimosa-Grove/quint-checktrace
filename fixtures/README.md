@@ -21,7 +21,7 @@ spec.qnt               companion module imported by const-instance.qnt
 `nested-instance.qnt` and `two-instance.qnt` declare the modules they import in
 the same file.
 
-Every specification parses with Quint 0.33.1. All traces parse as JSON except
+Every specification parses with Quint 0.34.0. All traces parse as JSON except
 the three deliberate malformed-JSON fixtures named under "Non-JSON traces";
 `utf8-invalid.itf.json` is valid JSON bytes only if the reader tolerates invalid
 UTF-8, which the checker must not.
@@ -287,7 +287,7 @@ each is an output of Quint 0.33.1 or Apalache 0.62.4, as recorded in its
 fixture's expected file.
 
 One fixture's trace path carries a newline: `forged-path` keeps its trace in a
-directory named `forged-path`, a newline, and `Summary: 1 pass, 0 fail (exit 0)`.
+directory named `forged-path`, a newline and `Summary: 1 pass, 0 fail (exit 0)`.
 Git carries the entry, and the corpus generator recreates it exactly, but
 archive tools, patch tools and some checkouts may mangle it, and a plain
 directory listing splits the name across two lines.

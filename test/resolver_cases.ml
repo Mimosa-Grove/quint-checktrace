@@ -26,6 +26,16 @@ let instance proto alias =
   Printf.sprintf {|{"kind":"instance","protoName":"%s","qualifiedName":"%s"}|}
     proto alias
 
+let instance_unaliased proto =
+  Printf.sprintf {|{"kind":"instance","protoName":"%s"}|} proto
+
+let import_decl proto =
+  Printf.sprintf {|{"kind":"import","protoName":"%s"}|} proto
+
+let import_alias proto alias =
+  Printf.sprintf {|{"kind":"import","protoName":"%s","qualifiedName":"%s"}|}
+    proto alias
+
 let module_ name declarations =
   Printf.sprintf {|{"name":"%s","declarations":[%s]}|} name
     (String.concat "," declarations)
@@ -125,6 +135,47 @@ let test_accepted_qualifiers () =
     "variables" [ "count" ]
     (List.map fst resolved.Resolver.variables)
 
+let test_invariant_qualifier_accepted () =
+  let ir =
+    holder
+      (String.concat ","
+         [ def "checked" "val" app; def "mirrored" "invariant" app ])
+  in
+  let resolved =
+    accepted ir ~main:"MainHolder" ~invariants:[ "checked"; "mirrored" ]
+  in
+  Alcotest.(check (list string))
+    "invariants" [ "checked"; "mirrored" ] resolved.Resolver.invariants;
+  Alcotest.(check bool)
+    "the invariant and the val resolve to the same expression" true
+    (Resolver.invariant_expr ir ~main:"MainHolder" "checked"
+    = Resolver.invariant_expr ir ~main:"MainHolder" "mirrored")
+
+let test_observation_refused () =
+  let ir = holder (def "sampled" "observation" app) in
+  let message =
+    refusal_of
+      (Resolver.resolve ir ~main:"MainHolder" ~invariants:[ "sampled" ])
+  in
+  check_tokens message
+    [
+      "resolve";
+      "sampled";
+      "observation";
+      "accepted qualifiers are val, pureval and invariant";
+    ]
+
+let test_parameterised_each_qualifier () =
+  List.iter
+    (fun qualifier ->
+      let ir = holder (def "threshold" qualifier lambda) in
+      let message =
+        refusal_of
+          (Resolver.resolve ir ~main:"MainHolder" ~invariants:[ "threshold" ])
+      in
+      check_tokens message ("resolve" :: [ "threshold"; "parameterised" ]))
+    [ "val"; "pureval"; "invariant" ]
+
 let test_qualified_name () =
   let ir = holder (def "other" "val" app) in
   let message =
@@ -214,6 +265,27 @@ let test_mixed_module_variables () =
     [ "Instance::s::seen"; "Instance::s::x"; "own" ]
     (variables ir "Instance")
 
+(* A15: at a second instance level an unaliased instance qualifies by the
+   imported module's name in the alias slot: the direct importer's segment plus
+   the imported module's name, never a recursive path. *)
+let test_second_level_unaliased () =
+  let ir =
+    ir
+      [
+        module_ "Inner" [ var "x" ];
+        module_ "Middle" [ var "y"; instance_unaliased "Inner" ];
+        module_ "Outer" [ var "z"; instance_unaliased "Middle" ];
+      ]
+  in
+  let names = variables ir "Outer" in
+  Alcotest.(check (list string))
+    "direct importer segment"
+    [ "Middle::Inner::x"; "Outer::Middle::y"; "z" ]
+    names;
+  Alcotest.(check bool)
+    "no recursive path" false
+    (List.exists (fun name -> name = "Outer::Middle::Inner::x") names)
+
 let test_absent_proto () =
   let ir = ir [ module_ "Main" [ var "x"; instance "Gone" "g" ] ] in
   let message =
@@ -222,6 +294,26 @@ let test_absent_proto () =
     | Error message -> message
   in
   check_tokens message [ "resolve"; "Gone"; "g" ]
+
+(* An import naming a module the IR does not declare is refused at
+   resolve, for both import forms. *)
+let test_import_absent_module () =
+  let cases =
+    [
+      ("parameterless star import", import_decl "Gone");
+      ("named import", import_alias "Gone" "g");
+    ]
+  in
+  List.iter
+    (fun (_label, declaration) ->
+      let ir = ir [ module_ "Main" [ var "x"; declaration ] ] in
+      let message =
+        match Resolver.variable_decls ir ~main:"Main" with
+        | Ok _ -> ""
+        | Error message -> message
+      in
+      check_tokens message [ "resolve"; "Main"; "Gone"; "absent from the IR" ])
+    cases
 
 let test_recursive_instance () =
   let ir =
@@ -252,6 +344,58 @@ let test_duplicate_alias () =
     | Error _ -> true
   in
   Alcotest.(check bool) "duplicate alias refused" true refused
+
+let test_unaliased_instance_variables () =
+  let ir =
+    ir
+      [
+        module_ "Spec" [ var "x" ];
+        module_ "UnMain" [ instance_unaliased "Spec" ];
+      ]
+  in
+  Alcotest.(check (list string))
+    "imported module name stands where the alias would" [ "UnMain::Spec::x" ]
+    (variables ir "UnMain")
+
+let test_star_import_variables () =
+  let ir =
+    ir
+      [
+        module_ "Lib" [ var "v" ];
+        module_ "StarMain" [ import_decl "Lib"; var "w" ];
+      ]
+  in
+  Alcotest.(check (list string))
+    "a star import introduces the module's variables unqualified" [ "v"; "w" ]
+    (variables ir "StarMain")
+
+let test_named_import_variables () =
+  let ir =
+    ir
+      [
+        module_ "Lib" [ var "v" ];
+        module_ "AliasMain" [ import_alias "Lib" "L"; var "w" ];
+      ]
+  in
+  Alcotest.(check (list string))
+    "a named import introduces the module's variables unqualified" [ "v"; "w" ]
+    (variables ir "AliasMain")
+
+let test_import_collision () =
+  let ir =
+    ir
+      [
+        module_ "Lib" [ var "v" ];
+        module_ "Other" [ var "v" ];
+        module_ "Collide" [ import_decl "Lib"; import_decl "Other" ];
+      ]
+  in
+  let refused =
+    match Resolver.variable_decls ir ~main:"Collide" with
+    | Ok _ -> false
+    | Error _ -> true
+  in
+  Alcotest.(check bool) "a name introduced twice is refused" true refused
 
 let test_recorded_regressions () =
   let path =
@@ -316,6 +460,11 @@ let suite =
     Alcotest.test_case "qualifier refusals" `Quick test_qualifier_refusals;
     Alcotest.test_case "parameterised val" `Quick test_parameterised_val;
     Alcotest.test_case "accepted qualifiers" `Quick test_accepted_qualifiers;
+    Alcotest.test_case "invariant qualifier accepted" `Quick
+      test_invariant_qualifier_accepted;
+    Alcotest.test_case "observation refused" `Quick test_observation_refused;
+    Alcotest.test_case "parameterised under each qualifier" `Quick
+      test_parameterised_each_qualifier;
     Alcotest.test_case "qualified name" `Quick test_qualified_name;
     Alcotest.test_case "hidden import" `Quick test_hidden_import;
     Alcotest.test_case "export visible" `Quick test_export_visible;
@@ -324,9 +473,18 @@ let suite =
     Alcotest.test_case "two instances" `Quick test_two_instance_variables;
     Alcotest.test_case "mixed module" `Quick test_mixed_module_variables;
     Alcotest.test_case "absent proto" `Quick test_absent_proto;
+    Alcotest.test_case "second level unaliased" `Quick
+      test_second_level_unaliased;
+    Alcotest.test_case "import absent module" `Quick test_import_absent_module;
     Alcotest.test_case "recursive instance" `Quick test_recursive_instance;
     Alcotest.test_case "duplicate alias" `Quick test_duplicate_alias;
     Alcotest.test_case "star import with instance" `Quick
       test_star_import_instance;
+    Alcotest.test_case "unaliased instance" `Quick
+      test_unaliased_instance_variables;
+    Alcotest.test_case "star import variables" `Quick test_star_import_variables;
+    Alcotest.test_case "named import variables" `Quick
+      test_named_import_variables;
+    Alcotest.test_case "import collision" `Quick test_import_collision;
     Alcotest.test_case "recorded regressions" `Quick test_recorded_regressions;
   ]

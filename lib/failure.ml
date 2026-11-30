@@ -1,3 +1,11 @@
+[@@@ocaml.text "/*"]
+
+(** Copyright 2026, Phill Clarke *)
+
+(** SPDX-License-Identifier: AGPL-3.0-or-later *)
+
+[@@@ocaml.text "/*"]
+
 (* A failure carries the stage it was reached at and the diagnostic. The
    stage order is usage, quint, evaluator, parse, decode, resolve, evaluate,
    internal. Licence: AGPL-3.0-or-later; see README.md. *)

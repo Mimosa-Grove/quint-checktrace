@@ -15,10 +15,21 @@ let first_existing candidates =
   | None ->
       failwith ("none of these paths exists: " ^ String.concat ", " candidates)
 
-let fixtures_dir () =
-  first_existing [ "fixtures"; "../fixtures"; "../../fixtures" ]
+(* The repository root is the nearest ancestor carrying the checkout (.git).
+   Tests run either from the repository root or from the dune build directory
+   (_build/default/test), so a fixed relative path is not enough. *)
+let rec find_root directory =
+  if Sys.file_exists (Filename.concat directory ".git") then directory
+  else
+    let parent = Filename.dirname directory in
+    if parent = directory then
+      failwith
+        ("no checkout directory above the test working directory: " ^ directory)
+    else find_root parent
 
-let repo_file name = first_existing [ name; "../" ^ name; "../../" ^ name ]
+let repo_root = lazy (find_root (Sys.getcwd ()))
+let fixtures_dir () = Filename.concat (Lazy.force repo_root) "fixtures"
+let repo_file name = Filename.concat (Lazy.force repo_root) name
 
 let jstr = function
   | Json_ast.String s -> s

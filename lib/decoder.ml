@@ -1,3 +1,11 @@
+[@@@ocaml.text "/*"]
+
+(** Copyright 2026, Phill Clarke *)
+
+(** SPDX-License-Identifier: AGPL-3.0-or-later *)
+
+[@@@ocaml.text "/*"]
+
 (* ITF trace decoder. Every unhandled shape is a refusal with a class,
    stage, JSON path and byte offset where one exists. Licence:
    AGPL-3.0-or-later; see README.md. *)
@@ -12,7 +20,7 @@ type refusal = {
 
 exception Refuse of int * string * string option * int option
 
-(** Raise [Refuse] carrying [klass], the formatted detail, and the optional JSON
+(** Raise [Refuse] carrying [klass], the formatted detail and the optional JSON
     path and byte offset. *)
 let refuse klass ?path ?offset fmt =
   Printf.ksprintf
@@ -128,16 +136,16 @@ let collision ~path keys reading =
     minus sign. *)
 let is_decimal_text s =
   let n = String.length s in
-  if n = 0 then false
-  else
-    let start = if s.[0] = '-' then 1 else 0 in
-    start < n
-    &&
-    let ok = ref true in
-    for i = start to n - 1 do
-      if not (s.[i] >= '0' && s.[i] <= '9') then ok := false
-    done;
-    !ok
+  n <> 0
+  &&
+  let start = if s.[0] = '-' then 1 else 0 in
+  start < n
+  &&
+  let ok = ref true in
+  for i = start to n - 1 do
+    if not (s.[i] >= '0' && s.[i] <= '9') then ok := false
+  done;
+  !ok
 
 (** Strip leading zeros from [s], returning "0" for an empty or all-zero string.
 *)
@@ -679,9 +687,7 @@ let rec walk_value ~descent ~path json =
 let contains_text text needle =
   let n = String.length needle and h = String.length text in
   let rec loop i =
-    if i + n > h then false
-    else if String.sub text i n = needle then true
-    else loop (i + 1)
+    i + n <= h && (String.sub text i n = needle || loop (i + 1))
   in
   n = 0 || loop 0
 
@@ -798,13 +804,15 @@ let preparse_at ?spec_path ?(strict_source = false) ?deadline_at (raw : string)
                 let deduped =
                   List.filter
                     (fun name ->
-                      if Hashtbl.mem seen name then false
-                      else (
-                        Hashtbl.add seen name ();
-                        true))
+                      (not (Hashtbl.mem seen name))
+                      &&
+                      (Hashtbl.add seen name ();
+                       true))
                     names
                 in
-                if deduped = [] then refuse 15 ~path:"vars" "vars is empty";
+                (match deduped with
+                | [] -> refuse 15 ~path:"vars" "vars is empty"
+                | _ -> ());
                 List.iteri
                   (fun i name ->
                     if name = "" then
@@ -1060,8 +1068,7 @@ let decode_typed_at ?deadline_at ?(now = Unix.gettimeofday)
     let ignored_vars =
       List.sort_uniq String.compare
         (List.concat_map
-           (fun item ->
-             match item with
+           (function
              | Json_ast.Object state_members ->
                  List.filter_map
                    (fun (key, _) ->

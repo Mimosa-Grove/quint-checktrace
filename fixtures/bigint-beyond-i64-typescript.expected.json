@@ -1,12 +1,25 @@
 {
-  "expected_diagnostic": {
-    "must_contain": [
-      "evaluate"
-    ]
+  "expected_report": {
+    "exit": 0,
+    "ignored_vars": [],
+    "invariants": [
+      {
+        "name": "bigPositive",
+        "verdict": "pass"
+      }
+    ],
+    "source": null,
+    "source_mismatch": false,
+    "states": 1,
+    "status": null,
+    "summary": {
+      "fail": 0,
+      "pass": 1
+    },
+    "trace_sha256": "434410321f3a4ee9abcf883605b20ddb5cb0da3eb63aebc4172438453f0ebb42",
+    "unknown_top_level_fields": []
   },
-  "expected_exit": 2,
   "expected_source": "probe",
-  "expected_stage": "evaluate",
   "fixture": "bigint-beyond-i64-typescript",
   "invocation": {
     "args": [
@@ -17,7 +30,7 @@
     ]
   },
   "provenance": {
-    "probe": "Evaluator probe: run from the fixtures root, `$HOME/.quint/rust-evaluator-v0.7.1/quint_evaluator evaluate-at-state-from-stdin < probes/bigint-beyond-i64.json` exited 101 with a panic at src/itf.rs:144:43, BigInt value does not fit in i64. Observed exit 101 and no result document. The checker maps the non-zero exit to exit 2 at stage evaluate. Request: probes/bigint-beyond-i64.json"
+    "probe": "Evaluator probe: run from the fixtures root, `$HOME/.quint/rust-evaluator-v0.8.0/quint_evaluator evaluate-at-state-from-stdin < probes/bigint-beyond-i64.json` returned exit 0 with {\"results\":[{\"value\":true}]}: the value beyond i64 evaluates and yields the invariant's verdict. Request: probes/bigint-beyond-i64.json"
   },
-  "requirement": "R36: a #bigint beyond i64 in an evaluated state exits 2 at stage evaluate"
+  "requirement": "R36: a #bigint beyond i64 in an evaluated state yields the invariant's verdict and is never an exit-2 path"
 }

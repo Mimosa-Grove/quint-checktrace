@@ -1,6 +1,14 @@
+[@@@ocaml.text "/*"]
+
+(** Copyright 2026, Phill Clarke *)
+
+(** SPDX-License-Identifier: AGPL-3.0-or-later *)
+
+[@@@ocaml.text "/*"]
+
 (* The evaluation loop: one evaluator call per recorded state carrying every
    invariant still active, positional results mapped back to the invariant
-   names, and an early stop once an invariant has failed. Licence:
+   names and an early stop once an invariant has failed. Licence:
    AGPL-3.0-or-later; see README.md. *)
 
 type outcome = Pass | Fail of int

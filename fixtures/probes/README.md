@@ -11,12 +11,12 @@ instance-qualified.
 Run a request from this directory:
 
 ```sh
-$HOME/.quint/rust-evaluator-v0.7.1/quint_evaluator \
+$HOME/.quint/rust-evaluator-v0.8.0/quint_evaluator \
   evaluate-at-state-from-stdin < <name>.json > <name>.out 2>&1
 ```
 
-Environment: Quint 0.33.1, Rust evaluator v0.7.1. Binary digest:
-`1764f11e8c1a9f644af5c934e9a71645b313f82f8db1284965866a2f417da9aa`.
+Environment: Quint 0.34.0, Rust evaluator v0.8.0. Binary digest:
+`e9ddf0b63e9275b8684fb5b3a12f1f3e960851610260853ece9ffdea6c0857c0`.
 
 | request | exercised shape | observed |
 |---|---|---|

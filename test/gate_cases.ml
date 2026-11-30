@@ -25,13 +25,30 @@ let temp_dir () =
   Unix.mkdir path 0o700;
   path
 
+(* The corpus bytes are external (requirements R37): the materialised tree is
+   read from [QUINT_CORPUS_DIR], defaulting to [.corpus]. *)
+let corpus_dir () =
+  match Sys.getenv_opt "QUINT_CORPUS_DIR" with
+  | Some dir when dir <> "" ->
+      if Filename.is_relative dir then
+        Filename.concat (Corpus_support.repo_file ".") dir
+      else dir
+  | _ -> Filename.concat (Corpus_support.repo_file ".") ".corpus"
+
 let registry_copies () =
   let root = temp_dir () in
   copy_tree (Corpus_support.repo_file "test/corpus") root;
+  (* Base the mutation cases on a copy of the materialised corpus, so no case
+     touches the fetched bytes. The hand-verified set is copied too: several
+     cases remove fixtures, and a case must never edit the repository. *)
+  let corpus = Filename.concat root "corpus" in
+  copy_tree (corpus_dir ()) corpus;
+  let fixtures = Filename.concat root "hand-verified" in
+  copy_tree (Corpus_support.repo_file "fixtures/hand-verified") fixtures;
   ( root,
-    Filename.concat root "corpus",
+    corpus,
     Filename.concat root "manifest.json",
-    Filename.concat root "hand-verified",
+    fixtures,
     Filename.concat root "records",
     Filename.concat root "traces" )
 
@@ -54,7 +71,7 @@ let run_gate_in ~root args =
   let saved = Sys.getcwd () in
   Sys.chdir root;
   let capture =
-    Proc.run_combined ~timeout:180.0
+    Proc.run_combined ~timeout:600.0
       (Array.of_list ([ program; "--gate" ] @ args))
   in
   Sys.chdir saved;
@@ -113,7 +130,8 @@ let check_refusal label capture tokens =
   List.iter
     (fun token ->
       Alcotest.(check bool)
-        (Printf.sprintf "%s: diagnostic carries %S" label token)
+        (Printf.sprintf "%s: diagnostic carries %S | output: %s" label token
+           capture.Proc.output)
         true
         (Corpus_support.contains_sub capture.Proc.output token))
     tokens
@@ -123,9 +141,9 @@ let test_committed_registry () =
     run_gate_in
       ~root:(Corpus_support.repo_file ".")
       [
-        Corpus_support.repo_file "test/corpus/corpus";
+        corpus_dir ();
         Corpus_support.repo_file "test/corpus/manifest.json";
-        Corpus_support.repo_file "test/corpus/hand-verified";
+        Corpus_support.repo_file "fixtures/hand-verified";
       ]
   in
   Alcotest.(check bool) "exit 0" true (capture.Proc.status = Some 0);
@@ -138,11 +156,11 @@ let test_committed_registry () =
         (Corpus_support.contains_sub capture.Proc.output token))
     [
       "entries=67";
-      "runnable=51";
-      "triples=55";
-      "agree=55";
+      "runnable=75";
+      "triples=85";
+      "agree=85";
       "disagree=0";
-      "excluded=25";
+      "excluded=27";
       "fixtures=8";
       "fixtures_disagree=0";
     ]
@@ -291,6 +309,33 @@ let test_registry_refusals () =
             (fun record ->
               set_member "stdout" (Json_ast.String "quiet\n") record)),
         [ "no recognised outcome" ] );
+      ( "warning beside ok",
+        (fun (_, _, _, _, records, _) ->
+          mutate_record
+            (Filename.concat records
+               "impl-resolution--implResolution--probeAtMostOnce.json")
+            (fun record ->
+              record
+              |> set_member "stdout"
+                   (Json_ast.String
+                      "[ok] No violation found\n\
+                       [warning] No violation found, but no trace reached \
+                       probeAtMostOnce\n")
+              |> set_member "exit_code" (Json_ast.Number "0"))),
+        [ "warning"; "never a derivation" ] );
+      ( "warning alone",
+        (fun (_, _, _, _, records, _) ->
+          mutate_record
+            (Filename.concat records
+               "impl-resolution--implResolution--probeAtMostOnce.json")
+            (fun record ->
+              record
+              |> set_member "stdout"
+                   (Json_ast.String
+                      "[warning] No violation found, but no trace reached \
+                       probeAtMostOnce\n")
+              |> set_member "exit_code" (Json_ast.Number "0"))),
+        [ "warning"; "never a derivation" ] );
       ( "inconsistent recorded exit",
         (fun (_, _, _, _, records, _) ->
           mutate_record
@@ -428,7 +473,7 @@ let test_zero_triples () =
         (Printf.sprintf "zero triples counts carry %S" token)
         true
         (Corpus_support.contains_sub capture.Proc.output token))
-    [ "runnable=0"; "triples=0"; "excluded=76" ]
+    [ "runnable=0"; "triples=0"; "excluded=102" ]
 
 let test_short_inventory () =
   let root, corpus, manifest, fixtures, _, _ = registry_copies () in

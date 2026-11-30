@@ -3,7 +3,7 @@
 This directory carries the three JSON schemas, the deadline benchmark record
 and the recipes that make the repository's checked-in evidence reproducible:
 how the fixture corpus is generated, how the corpus gate's registry is
-derived, and how the gate consumes it.
+derived and how the gate consumes it.
 
 ## The three schemas
 
@@ -15,7 +15,7 @@ derived, and how the gate consumes it.
   to the corpus tree root, a main module and, per invariant, whether the gate
   derives a replay triple from it or records its exclusion.
 - `derivation-record.schema.json` - one derivation record per replay triple:
-  the recorded Quint command, both output streams, the exit code, and the
+  the recorded Quint command, both output streams, the exit code and the
   sha256 digests of the specification and every file it transitively imports.
 
 The test suite holds these schemas to a committed set of expected
@@ -51,13 +51,18 @@ expected file's `category` and requires all six categories to be present.
 ## The corpus gate registry
 
 `--gate` replays two instruments against the checker itself: the corpus
-registry under `test/corpus/` and the hand-verified fixture set. The registry
-has four parts:
+registry under `test/corpus/` and the hand-verified fixture set under
+`fixtures/hand-verified/`. The registry has four parts:
 
-- `test/corpus/corpus/` - the corpus of Quint specifications: 67 entries,
-  47 first-party, 18 third-party and 2 synthetic, with
-  `test/corpus/corpus/PROVENANCE.md` as the authority for the origin, commit
-  and licence of every entry.
+- the corpus itself - the external Quint specification set: 67 entries,
+  47 first-party, 18 third-party and 2 synthetic, pinned in
+  `Mimosa-Grove/quint-corpus` at commit `a6ddb644`, whose
+  `corpus/PROVENANCE.md` is the authority for the origin, commit and
+  licence of every entry. `scripts/fetch-corpus.sh` materialises the
+  manifest-scoped set into the gitignored directory named by
+  `QUINT_CORPUS_DIR` (default `.corpus`) and verifies every file
+  against its provenance row; a second run succeeds offline from the
+  cached clone.
 - `test/corpus/manifest.json` - the reviewed manifest: one row per runnable
   main of each corpus entry, each row naming its invariants.
 - `test/corpus/records/` - one derivation record per
@@ -71,8 +76,9 @@ regenerates the records and traces from the committed manifest:
 
 ```sh
 dune build maintenance/derive_registry.exe
+./scripts/fetch-corpus.sh
 _build/default/maintenance/derive_registry.exe \
-  --corpus test/corpus/corpus --manifest test/corpus/manifest.json
+  --corpus .corpus --manifest test/corpus/manifest.json
 ```
 
 It runs the pinned Quint from the corpus tree root (so each trace's
@@ -86,8 +92,9 @@ agreement check reads only those.
 The gate run itself:
 
 ```sh
-_build/default/bin/main.exe --gate test/corpus/corpus \
-  test/corpus/manifest.json test/corpus/hand-verified
+./scripts/fetch-corpus.sh
+_build/default/bin/main.exe --gate .corpus \
+  test/corpus/manifest.json fixtures/hand-verified
 ```
 
 It prints a counts line and the marker `== END OF GATE RUN ==` on every exit,
@@ -115,22 +122,28 @@ durations.
 
 ## Repository layout notes
 
-The published layout keeps the corpus gate's manifest, records, traces and
-hand-verified set together under `test/corpus/`, and the three schemas in
-this directory. Two documents a separate layout might place here, a
-decoder-contract document and a corpus-gate document, are stated in place
-instead: the decoder's input contract in `fixtures/README.md` and this file,
-the corpus-gate contract in this file. The derivation script
-ships as a maintenance executable (`maintenance/derive_registry.ml`) rather
-than as a file inside the registry, so it builds with the rest of the tree
-and needs no extra toolchain.
+The published layout keeps the corpus gate's manifest, records and traces
+under `test/corpus/`, the hand-verified fixture set under
+`fixtures/hand-verified/`, the four Quint contract modules under `specs/`
+and the three schemas in this directory. Two documents a separate layout
+might place here, a decoder-contract document and a corpus-gate document,
+are stated in place instead: the decoder's input contract in
+`fixtures/README.md` and this file, the corpus-gate contract in this file.
+The derivation script ships as a maintenance executable
+(`maintenance/derive_registry.ml`) rather than as a file inside the
+registry, so it builds with the rest of the tree and needs no extra
+toolchain. `scripts/spec-gate.sh` lints the model set, runs the four
+bounded verifies and every contract run; `scripts/fetch-corpus.sh`
+materialises the external corpus.
 
-The corpus is shared verification material: it may later move to its own
-repository, and until then it ships here in full with its provenance record.
+The corpus is shared verification material with its own repository and
+cadence: `Mimosa-Grove/quint-corpus` is its home, and this repository
+fetches the manifest-scoped set at the pinned commit instead of storing
+a copy.
 
 ## Licence
 
-The corpus entries carry their upstream licences, recorded per entry in
-`test/corpus/corpus/PROVENANCE.md`; the third-party trees keep their licence
-files beside the specifications. Everything else in this repository is
-AGPL-3.0-or-later; the full licence text is in `LICENSE`.
+The corpus entries carry their upstream licences, recorded per entry in the
+corpus repository's `corpus/PROVENANCE.md`; the third-party trees keep their
+licence files beside the specifications. Everything else in this repository
+is AGPL-3.0-or-later; the full licence text is in `LICENSE`.

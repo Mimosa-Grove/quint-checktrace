@@ -1,3 +1,11 @@
+[@@@ocaml.text "/*"]
+
+(** Copyright 2026, Phill Clarke *)
+
+(** SPDX-License-Identifier: AGPL-3.0-or-later *)
+
+[@@@ocaml.text "/*"]
+
 (* JSON Schema validator for the keyword subset the three shipped schemas
    use, matching the reference Janet validator rather than the full
    draft 2020-12 surface. Licence: AGPL-3.0-or-later; see README.md. *)
@@ -70,10 +78,11 @@ let parse_pattern (pat : string) : pattern =
   let parse_class () =
     incr pos;
     let neg =
-      if !pos < n && body.[!pos] = '^' then (
-        incr pos;
-        true)
-      else false
+      !pos < n
+      && body.[!pos] = '^'
+      &&
+      (incr pos;
+       true)
     in
     let ranges = ref [] in
     let closed = ref false in

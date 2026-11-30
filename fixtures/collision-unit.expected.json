@@ -25,7 +25,7 @@
     ]
   },
   "provenance": {
-    "probe": "Evaluator probe: at a record-typed position the one-key UNIT object is read as a unit value, and field access panics. Command, run from the fixtures root: $HOME/.quint/rust-evaluator-v0.7.1/quint_evaluator evaluate-at-state-from-stdin < probes/unit-record-field.json Observed at exit 101: thread 'main' panicked at src/value.rs:779:18: Expected record"
+    "probe": "Evaluator probe: at a record-typed position the one-key UNIT object is read as a unit value, and field access panics. Command, run from the fixtures root: $HOME/.quint/rust-evaluator-v0.8.0/quint_evaluator evaluate-at-state-from-stdin < probes/unit-record-field.json Observed at exit 101: thread 'main' panicked at src/value.rs:893:18: Expected record"
   },
   "requirement": "R36: a one-key UNIT object at a record-typed position is refused at decode (class 16)"
 }

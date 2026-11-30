@@ -1,3 +1,11 @@
+[@@@ocaml.text "/*"]
+
+(** Copyright 2026, Phill Clarke *)
+
+(** SPDX-License-Identifier: AGPL-3.0-or-later *)
+
+[@@@ocaml.text "/*"]
+
 (* The Rust evaluator client: discovery, the sha256 pin, request building
    and response mapping. The pinned binary deserialises a {s,e,c} object as
    a record, so the client forwards the normalised decimal form only.
@@ -7,7 +15,7 @@ type pin = { platform : string; sha256 : string }
 type resolved = { path : string; sha256 : string }
 
 (** The pinned evaluator release named in the installation path. *)
-let default_version = "v0.7.1"
+let default_version = "v0.8.0"
 
 (** The whole content of [path], read in binary mode. Raises [Sys_error] when
     the file cannot be opened or read. *)
@@ -19,7 +27,7 @@ let read_file path =
   text
 
 (** The pins listed in the digest table at [path]. Returns [Error] when the file
-    is unreadable, is not JSON, or carries no pin row. *)
+    is unreadable, is not JSON or carries no pin row. *)
 let load_table path =
   try
     match Json_parse.parse (read_file path) with
@@ -27,7 +35,7 @@ let load_table path =
         Error
           (Failure.make "evaluator" "the digest table %s is not JSON: %s" path
              error.message)
-    | Ok document ->
+    | Ok document -> (
         let rows =
           match Json_ast.member "pins" document with
           | Some (Json_ast.Array rows) -> rows
@@ -42,10 +50,12 @@ let load_table path =
           | _ -> None
         in
         let pins = List.filter_map parse_row rows in
-        if pins = [] then
-          Error
-            (Failure.make "evaluator" "the digest table %s carries no pin" path)
-        else Ok pins
+        match pins with
+        | [] ->
+            Error
+              (Failure.make "evaluator" "the digest table %s carries no pin"
+                 path)
+        | _ -> Ok pins)
   with Sys_error error ->
     Error
       (Failure.make "evaluator" "cannot read the digest table %s: %s" path error)
@@ -101,10 +111,11 @@ let enrichment_note () =
                  (Filename.concat (Filename.concat root name) "quint_evaluator"))
           names
       in
-      if matches = [] then ""
-      else
-        Printf.sprintf " (found evaluator directories: %s)"
-          (String.concat ", " matches)
+      match matches with
+      | [] -> ""
+      | _ ->
+          Printf.sprintf " (found evaluator directories: %s)"
+            (String.concat ", " matches)
     with Sys_error _ -> ""
 
 (** The digest-table paths tried in turn, each resolved beside the running
@@ -339,7 +350,7 @@ let message_of_error error =
 
 (** Map one evaluator response to a verdict per invariant. Returns [Error] when
     the output is not JSON, carries no results array, returns a count that
-    differs from [invariants], or holds an error or non-boolean result. *)
+    differs from [invariants] or holds an error or non-boolean result. *)
 let interpret ~invariants ~state_index output =
   match Json_parse.parse output with
   | Error error ->

@@ -1,3 +1,11 @@
+[@@@ocaml.text "/*"]
+
+(** Copyright 2026, Phill Clarke *)
+
+(** SPDX-License-Identifier: AGPL-3.0-or-later *)
+
+[@@@ocaml.text "/*"]
+
 (* Compact JSON rendering. The decoder keeps integer literals as exact text,
    so numbers are emitted as their source spelling and never pass through a
    floating-point value. Licence: AGPL-3.0-or-later; see README.md. *)
@@ -6,8 +14,7 @@
     applied to quotes, backslashes and control characters. *)
 let escape buf text =
   String.iter
-    (fun c ->
-      match c with
+    (function
       | '"' -> Buffer.add_string buf "\\\""
       | '\\' -> Buffer.add_string buf "\\\\"
       | '\n' -> Buffer.add_string buf "\\n"

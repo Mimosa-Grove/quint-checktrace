@@ -313,7 +313,7 @@ let check_human label members input =
 let test_reports () =
   let files = report_bearing () in
   Printf.printf "report fixtures: %d\n%!" (List.length files);
-  Alcotest.(check int) "report-bearing fixtures" 56 (List.length files);
+  Alcotest.(check int) "report-bearing fixtures" 57 (List.length files);
   let schema = report_schema () in
   List.iter
     (fun expected_path ->

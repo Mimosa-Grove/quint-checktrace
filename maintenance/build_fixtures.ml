@@ -1,3 +1,11 @@
+[@@@ocaml.text "/*"]
+
+(** Copyright 2026, Phill Clarke *)
+
+(** SPDX-License-Identifier: AGPL-3.0-or-later *)
+
+[@@@ocaml.text "/*"]
+
 (* Corpus generator: writes the edge fixtures and the hand-verified set from
    the embedded table. The trace digest and the report's metadata projection
    are computed from the bytes written. Licence: AGPL-3.0-or-later; see
@@ -8,8 +16,7 @@ open Fixture_table
 let escape_string text =
   let buffer = Buffer.create (String.length text + 8) in
   String.iter
-    (fun c ->
-      match c with
+    (function
       | '"' -> Buffer.add_string buffer "\\\""
       | '\\' -> Buffer.add_string buffer "\\\\"
       | '\n' -> Buffer.add_string buffer "\\n"

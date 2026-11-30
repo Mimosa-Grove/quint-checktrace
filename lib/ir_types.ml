@@ -1,3 +1,11 @@
+[@@@ocaml.text "/*"]
+
+(** Copyright 2026, Phill Clarke *)
+
+(** SPDX-License-Identifier: AGPL-3.0-or-later *)
+
+[@@@ocaml.text "/*"]
+
 (* Declared variable types from the Quint parse IR. The decoder needs the
    resolved type at every descended position: the Rust big-integer form is an
    integer only at an int-typed position, and the eager type check walks the
@@ -37,7 +45,7 @@ let array_member key json =
   match member key json with Some (Json_ast.Array xs) -> Some xs | _ -> None
 
 (** Return the field list of a row object. Returns [Error] for a missing row, a
-    missing field list, or a row whose open tail is not empty. *)
+    missing field list or a row whose open tail is not empty. *)
 let row_fields json =
   match member "fields" json with
   | Some (Json_ast.Object row) -> (

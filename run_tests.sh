@@ -12,7 +12,7 @@ set -u
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
 QUINT="${QUINT:-quint}"
-QUINT_VERSION="0.33.1"
+QUINT_VERSION="0.34.0"
 SPEC_COUNT="134"
 fail=0
 
@@ -94,7 +94,14 @@ fi
 
 # 4. Alcotest suite and the property runner.
 if [ "$fail" -eq 0 ]; then
-  if "${DUNE[@]}" runtest; then
+  # The gate suite replays the external corpus (requirements R37). A run
+  # without the fetch fails closed with the named absence.
+  : "${QUINT_CORPUS_DIR:=.corpus}"
+  export QUINT_CORPUS_DIR
+  if [ ! -d "$QUINT_CORPUS_DIR" ]; then
+    echo "FAIL corpus: $QUINT_CORPUS_DIR is absent; run scripts/fetch-corpus.sh"
+    fail=1
+  elif "${DUNE[@]}" runtest; then
     echo "PASS dune runtest"
   else
     echo "FAIL dune runtest"

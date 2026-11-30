@@ -2,6 +2,7 @@
   "expected_diagnostic": {
     "must_contain": [
       "decode",
+      "#meta",
       "source"
     ]
   },

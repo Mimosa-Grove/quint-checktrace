@@ -1,6 +1,6 @@
-(* Regression cells: annotation-id type aliases, unmodelled
-   import shapes, the version-probe scope, the decode deadline, the gate's
-   import-digest refusal, single stage prefixes and abandoned gate calls.
+(* Regression cells: annotation-id type aliases, import shapes, the
+   version-probe scope, the decode deadline, the gate's import-digest refusal,
+   single stage prefixes and abandoned gate calls.
    Licence: AGPL-3.0-or-later; see README.md. *)
 
 let contains = Corpus_support.contains_sub
@@ -104,68 +104,62 @@ let test_unique_alias_control () =
   | Some Check.Pass -> ()
   | _ -> Alcotest.fail "the unique-alias control was not a clean pass"
 
-let test_star_import_refused () =
-  match Resolver.variable_decls (ir "star.qnt") ~main:"StarMain" with
-  | Ok _ ->
-      Alcotest.fail "the star import of a module declaring a var was accepted"
-  | Error message ->
-      List.iter
-        (fun token ->
-          Alcotest.(check bool)
-            (Printf.sprintf "star refusal carries %S" token)
-            true (contains message token))
-        [ "import"; "Lib"; "not modelled" ]
+let test_star_import_resolves () =
+  let decls, _ =
+    decode ~ir:(ir "star.qnt") ~main:"StarMain" ~trace:"star.itf.json"
+  in
+  Alcotest.(check (list string))
+    "a star import introduces the module's variables unqualified" [ "v"; "w" ]
+    (List.sort String.compare (List.map fst decls))
 
-let test_alias_import_refused () =
-  match Resolver.variable_decls (ir "alias.qnt") ~main:"AliasMain" with
-  | Ok _ ->
-      Alcotest.fail "the alias import of a module declaring a var was accepted"
-  | Error message ->
-      List.iter
-        (fun token ->
-          Alcotest.(check bool)
-            (Printf.sprintf "alias refusal carries %S" token)
-            true (contains message token))
-        [ "import"; "Lib"; "not modelled" ]
+let test_alias_import_resolves () =
+  let decls, _ =
+    decode ~ir:(ir "alias.qnt") ~main:"AliasMain" ~trace:"alias.itf.json"
+  in
+  Alcotest.(check (list string))
+    "a named import introduces the module's variables unqualified" [ "v"; "w" ]
+    (List.sort String.compare (List.map fst decls))
+
+let test_unaliased_instance_resolves () =
+  let decls, parsed =
+    decode
+      ~ir:(ir "unaliased-instance.qnt")
+      ~main:"UnMain" ~trace:"unaliased-instance.itf.json"
+  in
+  Alcotest.(check (list string))
+    "the imported module's name stands where the alias would"
+    [ "UnMain::Lib::v" ] (List.map fst decls);
+  match
+    List.assoc_opt "UnMain::Lib::v"
+      (List.hd parsed.Decoder.states).Decoder.values
+  with
+  | Some (Itf_value.Int "1") -> ()
+  | _ -> Alcotest.fail "the instance variable did not decode"
 
 let test_cli_import_refusals () =
-  let cases =
-    [
-      ("star.qnt", "star.itf.json", "StarMain");
-      ("alias.qnt", "alias.itf.json", "AliasMain");
-    ]
+  let spec = "nested-star.qnt" in
+  let trace = "nested-star.itf.json" in
+  let capture =
+    run_binary
+      [
+        regression spec; regression trace; "--main=NestedMain"; "--invariant=ok";
+      ]
   in
-  List.iter
-    (fun (spec, trace, main) ->
-      let label = spec in
-      let capture =
-        run_binary
-          [
-            regression spec;
-            regression trace;
-            "--main=" ^ main;
-            "--invariant=ok";
-          ]
-      in
-      Alcotest.(check bool)
-        (label ^ ": exit 2") true
-        (capture.Proc.status = Some 2);
-      Alcotest.(check bool)
-        (label ^ ": stage resolve")
-        true
-        (stage_named "resolve" capture.output);
-      Alcotest.(check bool)
-        (label ^ ": refusal names the unmodelled shape")
-        true
-        (contains capture.output "not modelled"))
-    cases
+  Alcotest.(check bool) (spec ^ ": exit 2") true (capture.Proc.status = Some 2);
+  Alcotest.(check bool)
+    (spec ^ ": stage resolve") true
+    (stage_named "resolve" capture.output);
+  Alcotest.(check bool)
+    (spec ^ ": refusal names the unmodelled shape")
+    true
+    (contains capture.output "not modelled")
 
 let test_version_probe_deadline_only () =
   let saved = Sys.getenv_opt "PATH" in
   let shim =
     Evaluator_cases.script
       (Printf.sprintf
-         "if [ \"$1\" = \"--version\" ]; then sleep 1.2; echo 0.33.1; exit 0; fi\n\
+         "if [ \"$1\" = \"--version\" ]; then sleep 1.2; echo 0.34.0; exit 0; fi\n\
           PATH='%s' exec quint \"$@\"\n"
          (Option.value saved ~default:""))
   in
@@ -296,7 +290,7 @@ let test_gate_deadline_no_disagreement () =
   let shim =
     Evaluator_cases.script
       (Printf.sprintf
-         "if [ \"$1\" = \"--version\" ]; then echo 0.33.1; exit 0; fi\n\
+         "if [ \"$1\" = \"--version\" ]; then echo 0.34.0; exit 0; fi\n\
           sleep 2\n\
           PATH='%s' exec quint \"$@\"\n"
          (Option.value saved ~default:""))
@@ -352,8 +346,10 @@ let suite =
     Alcotest.test_case "annotation id alias" `Quick test_alias_annotation_id;
     Alcotest.test_case "annotation id verdicts" `Quick test_alias_verdicts;
     Alcotest.test_case "unique alias control" `Quick test_unique_alias_control;
-    Alcotest.test_case "star import refused" `Quick test_star_import_refused;
-    Alcotest.test_case "alias import refused" `Quick test_alias_import_refused;
+    Alcotest.test_case "star import resolves" `Quick test_star_import_resolves;
+    Alcotest.test_case "named import resolves" `Quick test_alias_import_resolves;
+    Alcotest.test_case "unaliased instance resolves" `Quick
+      test_unaliased_instance_resolves;
     Alcotest.test_case "CLI import refusals" `Quick test_cli_import_refusals;
     Alcotest.test_case "version probe deadline scope" `Quick
       test_version_probe_deadline_only;

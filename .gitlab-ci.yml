@@ -6,7 +6,9 @@ stages:
   - test
 
 variables:
-  QUINT_VERSION: "0.33.1"
+  QUINT_VERSION: "0.34.0"
+  QUINT_CORPUS_DIR: ".corpus"
+  QUINT_CORPUS_PIN: "a6ddb6445003727dbdcdf76aa6067dc7ba9399f7"
   OCAML_VERSION: "5.3.0"
   DUNE_VERSION: "3.17.2"
   OCAMLFORMAT_VERSION: "0.29.0"
@@ -15,9 +17,14 @@ variables:
   OPAMROOT: "$CI_PROJECT_DIR/.ci-deps/opam"
 
 cache:
-  key: opam-$OCAML_VERSION-$DUNE_VERSION
-  paths:
-    - .ci-deps/opam
+  - key: opam-$OCAML_VERSION-$DUNE_VERSION
+    paths:
+      - .ci-deps/opam
+  # The corpus clone is cached by the pin: a second pipeline re-uses it
+  # offline, and the fetch re-verifies every digest on every run.
+  - key: corpus-$QUINT_CORPUS_PIN
+    paths:
+      - .corpus-cache
 
 default:
   image: node:20-bookworm
@@ -69,11 +76,15 @@ default:
     - cd .ci-probe && quint run tiny.qnt --main=Tiny --backend=rust --max-samples=1 --max-steps=2 --seed=0x1 --invariant=nonNegative --out-itf=tiny.itf.json && cd "$CI_PROJECT_DIR"
     - |
       expected=$(jq -r '.pins[] | select(.platform=="linux-x86_64") | .sha256' bin/evaluator-digests.json)
-      actual=$(sha256sum "$HOME/.quint/rust-evaluator-v0.7.1/quint_evaluator" | cut -d' ' -f1)
+      actual=$(sha256sum "$HOME/.quint/rust-evaluator-v0.8.0/quint_evaluator" | cut -d' ' -f1)
       if [ "$actual" != "$expected" ]; then
         echo "evaluator digest mismatch: expected $expected, got $actual"
         exit 1
       fi
+    # The corpus is external (R37): materialise the manifest-scoped tree into
+    # the gitignored directory and verify every file against its provenance
+    # row. A cached clone makes a second run offline-safe.
+    - ./scripts/fetch-corpus.sh
     # Toolchain audit: every binary a job below invokes must be on PATH. The
     # image supplies the shell utilities; the installs above supply the rest.
     # A missing tool fails here, before a job fails obscurely.
@@ -93,15 +104,15 @@ gate:
   stage: test
   script:
     # The repository's own entry point: dune build, fixture regeneration
-    # byte-identity, Quint parse over the fixture specifications, and the
+    # byte-identity, Quint parse over the fixture specifications and the
     # test suite (which replays the corpus gate registry).
     - ./run_tests.sh
     # Gate-mode smoke beside the suite: the committed registry must agree on
     # every triple and print its counts and end marker.
     - |
       eval "$(opam env --switch="$OCAML_VERSION" --set-switch)"
-      _build/default/bin/main.exe --gate test/corpus/corpus \
-        test/corpus/manifest.json test/corpus/hand-verified
+      _build/default/bin/main.exe --gate "$QUINT_CORPUS_DIR" \
+        test/corpus/manifest.json fixtures/hand-verified
 
 fmt:
   stage: test
@@ -113,6 +124,9 @@ lint:
   stage: test
   script:
     - eval "$(opam env --switch="$OCAML_VERSION" --set-switch)"
+    # Zanuda reads only compiled units; without the build it silently
+    # checks nothing.
+    - dune build @check
     - zanuda -dir .
 
 spec-lint:
@@ -131,7 +145,6 @@ spec-lint:
           fixtures/bigint-i64-max.qnt|fixtures/bigint-i64-max-bigint.qnt|\
           fixtures/bigint-i64-min.qnt|fixtures/bigint-i64-min-bigint.qnt|\
           fixtures/hand-verified/hand-bigint.qnt) echo 2;;
-          test/corpus/hand-verified/hand-bigint.qnt) echo 2;;
           test/regressions/record-values/recvalue.qnt|\
           test/regressions/record-values/recvalue-list.qnt|\
           test/regressions/record-values/recvalue-variant.qnt) echo 1;;
@@ -139,7 +152,7 @@ spec-lint:
         esac
       }
       fail=0
-      for f in $(find fixtures test/corpus/hand-verified test/regressions -name '*.qnt' | sort); do
+      for f in $(find fixtures test/regressions -name '*.qnt' | sort); do
         [ "$(basename "$f")" = "spec.qnt" ] && continue
         rc=0
         quint-audit lint "$f" >/dev/null 2>&1 || rc=$?
@@ -150,6 +163,14 @@ spec-lint:
         fi
       done
       [ "$fail" = 0 ] && echo "spec lint: scoped set clean against the baseline"
+
+# The specification model table: lint, the four bounded verifies and the
+# contract runs (R43). It runs on the branch pipeline and on the tag
+# pipeline, before a tag can ship a model that fails its laws.
+spec-gate:
+  stage: test
+  script:
+    - ./scripts/spec-gate.sh
 
 spec-verify:
   stage: test
@@ -174,15 +195,15 @@ spec-verify:
   tags:
     - saas-linux-medium-amd64
   # Four shards, one GitLab job each: every shard owns its own job-timeout
-  # budget, so the pipeline no longer depends on one job finishing 55
+  # budget, so the pipeline no longer depends on one job finishing 85
   # bounded verifies under a single 90-minute wall.
   parallel:
     matrix:
       - SHARD: ["0", "1", "2", "3"]
   # Tiered (2026-11-18): the bounded verifies are the slowest gate in
-  # the pipeline (55 model-checking runs), so they do not run on every
+  # the pipeline (85 model-checking runs), so they do not run on every
   # push. They run unconditionally on release tags, on nightly
-  # schedules, and on demand; the push pipeline stays fast, and the
+  # schedules and on demand; the push pipeline stays fast, and the
   # recorded verdicts still reproduce at every point that matters -
   # a release tag is exactly such a point. The nightly schedule is
   # created once in the GitLab UI (CI/CD - Schedules, nightly, main).
@@ -231,26 +252,102 @@ spec-verify:
       # of its own.
       export JVM_ARGS=-Xmx4096m
       command -v setsid >/dev/null 2>&1 || { echo "spec verify: setsid is missing"; exit 1; }
+      # The key is the full (path, main, invariant) triple: a
+      # multi-main file puts clean and killer wrappers on one
+      # basename, so a basename key cannot hold both verdicts.
+      # Every derive triple is recorded; an unrecorded triple
+      # fails the job instead of defaulting to ok.
       expect() {
-        case "$1/$2" in
-          catalogue-partb/cataloguePresenceIsInert|\
-          catalogue-record/cataloguePresenceIsInert|\
-          scope-model/cataloguePresenceIsInert|\
-          alias_commands/uniqueNames|\
-          configuration/markdownLocationValid|\
-          conflict_resolution/conflictResolutionValid|\
-          default_values/statusValid|\
-          interactive_mode/historyMatchesResponses|\
-          task_archiving/noTaskInBoth|\
-          task_attributes/ratingsInRange|\
-          task_counts/nonNegativeCount|\
-          task_management/idsNotEmpty|\
-          undo_functionality/idsNotEmpty|\
-          version-drift/inv)
+        case "$1" in
+          real/janet-query/specs/catalogue-partb.qnt/catalogueRecord/cataloguePresenceIsInert|\
+          real/janet-query/specs/catalogue-record.qnt/catalogueRecord/cataloguePresenceIsInert|\
+          real/janet-query/specs/scope-model.qnt/catalogueRecord/cataloguePresenceIsInert|\
+          real/mark-task/specs/alias_commands.qnt/AliasCommands/uniqueNames|\
+          real/mark-task/specs/configuration.qnt/Configuration/markdownLocationValid|\
+          real/mark-task/specs/conflict_resolution.qnt/ConflictResolution/conflictResolutionValid|\
+          real/mark-task/specs/default_values.qnt/DefaultValues/statusValid|\
+          real/mark-task/specs/interactive_mode.qnt/InteractiveMode/historyMatchesResponses|\
+          real/mark-task/specs/task_archiving.qnt/TaskArchiving/noTaskInBoth|\
+          real/mark-task/specs/task_attributes.qnt/TaskAttributes/ratingsInRange|\
+          real/mark-task/specs/task_counts.qnt/TaskCounts/nonNegativeCount|\
+          real/mark-task/specs/task_management.qnt/TaskManagement/idsNotEmpty|\
+          real/mark-task/specs/undo_functionality.qnt/UndoFunctionality/idsNotEmpty|\
+          real/njuggle/icon-machine.qnt/vIconL1k/invSolo|\
+          real/njuggle/icon-machine.qnt/vIconL2k/invSolo|\
+          real/njuggle/icon-machine.qnt/vIconL3bk/invSolo|\
+          real/njuggle/icon-machine.qnt/vIconL4k/invSolo|\
+          real/njuggle/icon-machine.qnt/vIconTabAggk/invSolo|\
+          real/njuggle/tab-visibility.qnt/vVisL1k1/invSolo|\
+          real/njuggle/tab-visibility.qnt/vVisL1k2/invSolo|\
+          real/njuggle/tab-visibility.qnt/vVisL5k3/invSolo|\
+          real/njuggle/tab-visibility.qnt/vVisWiringk1/invSolo|\
+          synthetic/version-drift.qnt/versionDrift/inv|\
+          third-party/quint/bankTest.qnt/bankTest/totalSupplyInv)
             echo violation ;;
-          ir/p2|ir/mutantEq)
+          real/janet-viz/quint/ir.qnt/vizIR/mutantEq|\
+          real/janet-viz/quint/ir.qnt/vizIR/p2)
             echo heap-out ;;
-          *) echo ok ;;
+          real/janet-num/specs/impl-resolution.qnt/implResolution/probeAtMostOnce|\
+          real/janet-num/specs/syspath-heal.qnt/syspathHeal/neverClobber|\
+          real/janet-query/specs/catalogue-partb.qnt/catalogueRecord/samePathOwnersKeepDistinctKeys|\
+          real/janet-query/specs/catalogue-record.qnt/catalogueRecord/samePathOwnersKeepDistinctKeys|\
+          real/janet-query/specs/intersection.qnt/janetQueryIntersection/matrixWellFormed|\
+          real/janet-query/specs/scope-model.qnt/catalogueRecord/samePathOwnersKeepDistinctKeys|\
+          real/janet-query/specs/scope-model.qnt/janetQueryScope/mergedRow|\
+          real/janet-rayforce/specs/ownership.qnt/rayforceOwnership/noZombie|\
+          real/janet-rayforce/specs/packed-seam.qnt/packedSeam/I1_copyOnIngest|\
+          real/janet-rayforce/specs/packed-seam.qnt/packedSeamAliasMutant/I1_copyOnIngest|\
+          real/janet-stats/specs/ecdf-ks.qnt/ecdfKS/fBounded|\
+          real/janet-stats/specs/iterative-solver.qnt/iterativeSolver/boundHeld|\
+          real/janet-stats/specs/km-logrank.qnt/kmLogrank/sBounded|\
+          real/janet-stats/specs/mc-chain.qnt/mcChain/iBound|\
+          real/janet-stats/specs/perm-enumeration.qnt/permEnumeration/visitedSubset|\
+          real/janet-viz/quint/surface-limb-calibration.qnt/vizSurface/surfaceInv|\
+          real/janet-viz/quint/surface.qnt/vizSurface/surfaceInv|\
+          real/mark-task/specs/atomic_write.qnt/AtomicWrite/inv|\
+          real/mark-task/specs/data_storage.qnt/DataStorage/locationSet|\
+          real/mark-task/specs/desktop_notifications.qnt/DesktopNotifications/modeValid|\
+          real/mark-task/specs/desktop_notifications.qnt/DurableNotificationOwner/sendRequiresDurablePending|\
+          real/mark-task/specs/desktop_notifications.qnt/NotificationChannels/inv|\
+          real/mark-task/specs/desktop_notifications.qnt/NotificationSupersession/inv|\
+          real/mark-task/specs/performance.qnt/Performance/loadedSubset|\
+          real/mark-task/specs/recurring_tasks.qnt/CalendarRecurringTasks/calendarCadence|\
+          real/mark-task/specs/recurring_tasks.qnt/RecurringTasks/idsNotEmpty|\
+          real/mark-task/specs/search_functionality.qnt/SearchFunctionality/resultsSubsetOfTasks|\
+          real/mark-task/specs/task_views.qnt/TaskViews/viewSubsetOfTasks|\
+          real/mark-task/specs/user_interface.qnt/UserInterface/displayedTasksExist|\
+          real/mark-task/specs/validation_error_handling.qnt/DescriptionValidation/inv|\
+          real/mark-task/specs/validation_error_handling.qnt/ReadOnlyUntilClean/inv|\
+          real/mark-task/specs/validation_error_handling.qnt/ValidationErrorHandling/inv|\
+          real/njuggle/icon-machine.qnt/vIconL1c/invSolo|\
+          real/njuggle/icon-machine.qnt/vIconL2c/invSolo|\
+          real/njuggle/icon-machine.qnt/vIconL3ac/invSolo|\
+          real/njuggle/icon-machine.qnt/vIconL3bc/invSolo|\
+          real/njuggle/icon-machine.qnt/vIconL4c/invSolo|\
+          real/njuggle/icon-machine.qnt/vIconTabAggc/invSolo|\
+          real/njuggle/tab-visibility.qnt/vVisL1c/invSolo|\
+          real/njuggle/tab-visibility.qnt/vVisL2c/invSolo|\
+          real/njuggle/tab-visibility.qnt/vVisL3c/invSolo|\
+          real/njuggle/tab-visibility.qnt/vVisL4c/invSolo|\
+          real/njuggle/tab-visibility.qnt/vVisL5c/invSolo|\
+          real/njuggle/tab-visibility.qnt/vVisL5wiringc/invSolo|\
+          real/njuggle/tab-visibility.qnt/vVisWiringc/invSolo|\
+          real/omazing/specs/game-state-evidence/constant-check.qnt/game_state/P2_step_at_most_one_cell|\
+          real/omazing/specs/game-state-evidence/properties.qnt/game_state/P2_step_at_most_one_cell|\
+          real/omazing/specs/game-state-evidence/transitions.qnt/game_state/P2_step_at_most_one_cell|\
+          real/omazing/specs/game-state-evidence/transitions.qnt/transitions/P2_maze_is_fixed|\
+          real/omazing/specs/game-state-evidence/transitions.qnt/transitions/P2_reachable|\
+          real/omazing/specs/game-state-evidence/transitions.qnt/transitions/P4_exit_reached_sets_won|\
+          real/omazing/specs/game-state-evidence/transitions.qnt/transitions/P4_won_is_on_exit|\
+          real/omazing/specs/game-state-evidence/transitions.qnt/transitions/P5_reached_state_is_open|\
+          real/omazing/specs/game-state-evidence/transitions.qnt/transitions/P6_witness_state|\
+          real/omazing/specs/game-state-evidence/transitions.qnt/transitions/someNeighbourOpen|\
+          real/omazing/specs/game-state.qnt/game_state/P2_step_at_most_one_cell|\
+          real/quint-audit/spec/qcalc.qnt/qcalc/i_exhaustive|\
+          real/quint-audit/spec/rundisc.qnt/rundisc/i_total|\
+          synthetic/language-shapes.qnt/languageShapes/inv)
+            echo ok ;;
+          *) echo unrecorded ;;
         esac
       }
       # classify sets `class` from the run's log FILE; the output is never
@@ -264,10 +361,16 @@ spec-verify:
       }
       verify_one() {
         path="$1"; main="$2"; inv="$3"
+        key="$path/$main/$inv"
         base=$(basename "$path" .qnt)
-        want=$(expect "$base" "$inv")
+        want=$(expect "$key")
+        if [ "$want" = "unrecorded" ]; then
+          echo "verify: $key has no recorded verdict; add its measured verdict to expect()"
+          echo "$key" >> "$CI_PROJECT_DIR/verify-failures-$shard.txt"
+          return
+        fi
         run_once() {
-          run_log="$CI_PROJECT_DIR/verify-$shard-$base-$inv.log"
+          run_log="$CI_PROJECT_DIR/verify-$shard-$base-$main-$inv.log"
           setsid quint verify "$path" --main="$main" --invariant="$inv" \
             --max-steps=3 > "$run_log" 2>&1 &
           run_pid=$!
@@ -298,10 +401,10 @@ spec-verify:
           got=$class
         fi
         if [ "$got" != "$want" ]; then
-          echo "verify: $path (main $main) invariant $inv: expected $want, got $got (exit $last_rc)"
-          echo "$path $inv" >> "$CI_PROJECT_DIR/verify-failures-$shard.txt"
+          echo "verify: $key: expected $want, got $got (exit $last_rc)"
+          echo "$key" >> "$CI_PROJECT_DIR/verify-failures-$shard.txt"
         else
-          echo "verify: $inv [$got] as recorded"
+          echo "verify: $key [$got] as recorded"
         fi
       }
       shard="${SHARD:?the shard matrix variable is unset}"
@@ -314,13 +417,13 @@ spec-verify:
         echo "spec verify: matrix shard $shard does not match CI_NODE_INDEX $CI_NODE_INDEX"
         exit 1
       fi
-      cd test/corpus/corpus
+      cd "$QUINT_CORPUS_DIR"
       rm -f "$CI_PROJECT_DIR/verify-failures-$shard.txt"
       # Shard by position in the triple list: shard s takes indices
       # s, s+4, s+8, ... The list is the same manifest order the recorded
       # verdicts were produced from. One run at a time: two JVMs on one
       # runner doubled wall time and starved both heaps.
-      jq -r '.[] | select(.main != null) | . as $r | .invariants[] | [$r.path, $r.main, .name] | @tsv' ../manifest.json > "$CI_PROJECT_DIR/spec-triples-$shard.tsv"
+      jq -r '.[] | select(.main != null) | . as $r | .invariants[] | [$r.path, $r.main, .name] | @tsv' "$CI_PROJECT_DIR/test/corpus/manifest.json" > "$CI_PROJECT_DIR/spec-triples-$shard.tsv"
       mapfile -t triples < "$CI_PROJECT_DIR/spec-triples-$shard.tsv"
       total=${#triples[@]}
       if [ "$total" -eq 0 ]; then

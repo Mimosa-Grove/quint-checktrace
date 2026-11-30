@@ -1,3 +1,11 @@
+[@@@ocaml.text "/*"]
+
+(** Copyright 2026, Phill Clarke *)
+
+(** SPDX-License-Identifier: AGPL-3.0-or-later *)
+
+[@@@ocaml.text "/*"]
+
 (* The corpus gate: the acceptance instrument.
 
    The gate validates the committed registry (manifest, derivation records and
@@ -67,9 +75,7 @@ let read_file = Proc.read_file
 let contains_sub haystack needle =
   let n = String.length needle and h = String.length haystack in
   let rec loop index =
-    if index + n > h then false
-    else if String.sub haystack index n = needle then true
-    else loop (index + 1)
+    index + n <= h && (String.sub haystack index n = needle || loop (index + 1))
   in
   n = 0 || loop 0
 
@@ -100,7 +106,7 @@ let string_member key json =
   | _ -> None
 
 (** The integer denoted by a decimal number string, or [None] when the string
-    does not parse, is not finite, or carries a fractional part. *)
+    does not parse, is not finite or carries a fractional part. *)
 let int_of_float_opt raw =
   match float_of_string_opt raw with
   | Some value when Float.is_finite value && Float.floor value = value ->
@@ -465,15 +471,23 @@ let qnt_code text =
 
 type outcome = Success_ok | Success_violation | Runtime_error
 
-(** Classify a derivation record from its output markers: a success, a
-    violation, or the error marker with a QNT code on standard error. Returns
-    [Error] when the markers are absent, contradictory or unpaired. *)
+(** Classify a derivation record from its output markers: a success, a violation
+    or the error marker with a QNT code on standard error. Returns [Error] when
+    the markers are absent, contradictory or unpaired. *)
 let classify_record record =
   let ok = contains_sub record.stdout "[ok] No violation found" in
   let violation = contains_sub record.stdout "[violation] Found an issue" in
   let marker = contains_sub record.stdout "[error] Runtime error" in
+  let warning =
+    contains_sub record.stdout
+      "[warning] No violation found, but no trace reached"
+  in
   let code = qnt_code record.stderr in
-  if ok && violation then Error "the record carries both success forms"
+  if warning then
+    Error
+      "the record carries the [warning] no-trace line, which is never a \
+       derivation and never substitutes for [ok]"
+  else if ok && violation then Error "the record carries both success forms"
   else if ok && (marker || code <> None) then
     Error "the record is classified as both success and error"
   else if violation && (marker || code <> None) then
@@ -492,7 +506,7 @@ let classify_record record =
 
 (** Index the derivation records in [records_dir] by (spec, main, invariant).
     Returns the index and the problems found: unreadable or malformed files, bad
-    digests, and commands naming no spec, main or invariant. *)
+    digests and commands naming no spec, main or invariant. *)
 let record_index records_dir =
   let names =
     try Array.to_list (Sys.readdir records_dir) with Sys_error _ -> []
@@ -635,7 +649,7 @@ type triple = {
 }
 
 (** The comparable projection of a checker report: its exit, invariants and
-    summary fields, the trace members, and the trace digest when recorded.
+    summary fields, the trace members and the trace digest when recorded.
     Returns [None] when the report carries no trace object. *)
 let projection_of_report document =
   match json_member "trace" document with
@@ -808,7 +822,7 @@ let run_fixture ~directory ~timeout expected_path =
                                   Error
                                     (expected_path
                                    ^ ": the report carries no trace")
-                              | Some actual ->
+                              | Some actual -> (
                                   let failures =
                                     compare_projection ~expected:expected_report
                                       ~actual
@@ -849,11 +863,12 @@ let run_fixture ~directory ~timeout expected_path =
                                   let failures =
                                     failures @ unexpected_silent @ missing_rows
                                   in
-                                  if failures = [] then Ok ()
-                                  else
-                                    Error
-                                      (Printf.sprintf "%s: %s" expected_path
-                                         (String.concat "; " failures)))))
+                                  match failures with
+                                  | [] -> Ok ()
+                                  | _ ->
+                                      Error
+                                        (Printf.sprintf "%s: %s" expected_path
+                                           (String.concat "; " failures))))))
                 | Some exit_code ->
                     Error
                       (Printf.sprintf "%s: exit %d, expected %d" expected_path
@@ -865,7 +880,7 @@ let run_fixture ~directory ~timeout expected_path =
                             ~default:"no exit status")))))
 
 (** Validate the manifest against the corpus: relative paths, present files,
-    distinct invariants, a reason on every exclusion, unique rows, and a row for
+    distinct invariants, a reason on every exclusion, unique rows and a row for
     every corpus entry. Returns rows and entries, or raises [Refusal]. *)
 let validate_manifest_corpus ~corpus_root manifest_path =
   let rows =
@@ -874,7 +889,9 @@ let validate_manifest_corpus ~corpus_root manifest_path =
     | Ok (Json_ast.Array rows) -> rows
     | Ok _ -> refuse "resolve" "the manifest is not an array of rows"
   in
-  if rows = [] then refuse "resolve" "the manifest carries no rows";
+  (match rows with
+  | [] -> refuse "resolve" "the manifest carries no rows"
+  | _ -> ());
   let parsed = List.map parse_row rows in
   if List.exists Option.is_none parsed then
     refuse "resolve" "a manifest row is malformed";
@@ -1113,15 +1130,17 @@ let validate_registry ~corpus_root ~manifest_dir rows =
   List.rev !triples
 
 (** Validate the hand-verified inventory: it must exist, carry at least six
-    fixtures, and cover every required category. Returns the fixture paths;
+    fixtures and cover every required category. Returns the fixture paths;
     raises [Refusal] with stage "resolve" on any violation. *)
 let validate_inventory fixtures_dir =
   if not (Sys.file_exists fixtures_dir) then
     refuse "resolve" "the hand-verified inventory %s is absent" fixtures_dir;
   let expected = collect_expected fixtures_dir [] in
-  if expected = [] then
-    refuse "resolve" "the hand-verified inventory %s carries no fixture"
-      fixtures_dir;
+  (match expected with
+  | [] ->
+      refuse "resolve" "the hand-verified inventory %s carries no fixture"
+        fixtures_dir
+  | _ -> ());
   if List.length expected < 6 then
     refuse "resolve"
       "the hand-verified inventory carries %d fixtures, fewer than the six \
@@ -1175,28 +1194,27 @@ let verify_triple config ~remaining triple =
   if remaining () <= 0.0 then
     raise (Refusal ("gate", "the gate deadline expired during replay"));
   let ok =
-    if capture.Proc.split_timed_out then false
-    else
-      match capture.Proc.split_status with
-      | Some 2 -> false
-      | Some exit_code -> (
-          match Json_parse.parse capture.split_stdout with
-          | Error _ -> false
-          | Ok document -> (
-              match invariant_row document triple.invariant with
-              | None -> false
-              | Some row -> (
-                  match (triple.recorded, exit_code) with
-                  | Success_ok, 0 -> string_member "verdict" row = Some "pass"
-                  | Success_violation, 1 -> (
-                      match
-                        (string_member "verdict" row, int_member "state" row)
-                      with
-                      | Some "fail", Some index ->
-                          index = triple.trace_states - 1
-                      | _ -> false)
-                  | _ -> false)))
-      | None -> false
+    (not capture.Proc.split_timed_out)
+    &&
+    match capture.Proc.split_status with
+    | Some 2 -> false
+    | Some exit_code -> (
+        match Json_parse.parse capture.split_stdout with
+        | Error _ -> false
+        | Ok document -> (
+            match invariant_row document triple.invariant with
+            | None -> false
+            | Some row -> (
+                match (triple.recorded, exit_code) with
+                | Success_ok, 0 -> string_member "verdict" row = Some "pass"
+                | Success_violation, 1 -> (
+                    match
+                      (string_member "verdict" row, int_member "state" row)
+                    with
+                    | Some "fail", Some index -> index = triple.trace_states - 1
+                    | _ -> false)
+                | _ -> false)))
+    | None -> false
   in
   if not ok then
     Printf.eprintf
@@ -1209,7 +1227,7 @@ let verify_triple config ~remaining triple =
   ok
 
 (** Run the whole gate and return the process exit code: 0 when every triple and
-    fixture agrees, 1 on any disagreement, and 2 on a refusal or a system error.
+    fixture agrees, 1 on any disagreement and 2 on a refusal or a system error.
     The counts line and the end marker are printed on every path. *)
 let run config =
   let absolute path =
@@ -1227,6 +1245,13 @@ let run config =
   let started = Unix.gettimeofday () in
   let deadline_at = started +. float_of_int config.gate_deadline in
   let remaining () = deadline_at -. Unix.gettimeofday () in
+  if not (Sys.file_exists config.corpus_root) then
+    raise
+      (Refusal
+         ( "resolve",
+           Printf.sprintf
+             "the corpus root %s is absent; run scripts/fetch-corpus.sh"
+             config.corpus_root ));
   let entries = corpus_entries config.corpus_root in
   let counts = zeros (List.length entries) in
   let print_counts () = print_endline (count_line counts) in
@@ -1250,7 +1275,9 @@ let run config =
     | Error failure ->
         raise (Refusal (failure.Failure.stage, failure.Failure.message)));
     (match Evaluator.resolve ?evaluator:config.evaluator () with
-    | Ok resolved -> ignore resolved
+    | Ok resolved ->
+        let (_ : Evaluator.resolved) = resolved in
+        ()
     | Error failure ->
         raise (Refusal (failure.Failure.stage, failure.Failure.message)));
     if remaining () <= 0.0 then

@@ -1,3 +1,11 @@
+[@@@ocaml.text "/*"]
+
+(** Copyright 2026, Phill Clarke *)
+
+(** SPDX-License-Identifier: AGPL-3.0-or-later *)
+
+[@@@ocaml.text "/*"]
+
 (* Command-line model and the positive-integer timeout validation. The
    guards run before any stage touches the filesystem. Licence:
    AGPL-3.0-or-later; see README.md. *)
@@ -184,8 +192,9 @@ let parse argv =
               | rest -> (List.rev picked, rest)
             in
             let picked, rest = take_names [] rest in
-            if picked = [] then fail "--invariants requires at least one value"
-            else invariants := List.rev_append picked !invariants;
+            (match picked with
+            | [] -> fail "--invariants requires at least one value"
+            | _ -> invariants := List.rev_append picked !invariants);
             loop rest
         | "--quint" -> (
             match take "--quint" None rest with
@@ -229,7 +238,7 @@ let parse argv =
   loop argv;
   match !error with
   | Some message -> Error message
-  | None ->
+  | None -> (
       let positionals = List.rev !positionals in
       let invariants = List.rev !invariants in
       if !timeout > !deadline then
@@ -261,20 +270,22 @@ let parse argv =
           (Printf.sprintf "two positional arguments are required, got %d"
              (List.length positionals))
       else if !main = None then Error "--main is required"
-      else if invariants = [] then
-        Error "at least one --invariant (or --invariants) name is required"
       else
-        Ok
-          {
-            gate = false;
-            positionals;
-            main = !main;
-            invariants;
-            format = !format;
-            quint = !quint;
-            evaluator = !evaluator;
-            timeout = !timeout;
-            deadline = !deadline;
-            gate_deadline = !gate_deadline;
-            strict_source = !strict_source;
-          }
+        match invariants with
+        | [] ->
+            Error "at least one --invariant (or --invariants) name is required"
+        | _ ->
+            Ok
+              {
+                gate = false;
+                positionals;
+                main = !main;
+                invariants;
+                format = !format;
+                quint = !quint;
+                evaluator = !evaluator;
+                timeout = !timeout;
+                deadline = !deadline;
+                gate_deadline = !gate_deadline;
+                strict_source = !strict_source;
+              })

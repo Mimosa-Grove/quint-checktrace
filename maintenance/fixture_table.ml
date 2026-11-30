@@ -1,3 +1,11 @@
+[@@@ocaml.text "/*"]
+
+(** Copyright 2026, Phill Clarke *)
+
+(** SPDX-License-Identifier: AGPL-3.0-or-later *)
+
+[@@@ocaml.text "/*"]
+
 (* Generated fixture table for the OCaml corpus generator.
    Every entry is the data the generator writes; the writer recomputes the
    trace digest and the report's metadata projection from the bytes it
@@ -668,11 +676,28 @@ let entry_bigint_beyond_i64_typescript =
     expected =
       JObj
         [
-          ( "expected_diagnostic",
-            JObj [ ("must_contain", JArr [ JStr "evaluate" ]) ] );
-          ("expected_exit", JNum 2);
+          ( "expected_report",
+            JObj
+              [
+                ("exit", JNum 0);
+                ("ignored_vars", JArr []);
+                ( "invariants",
+                  JArr
+                    [
+                      JObj
+                        [
+                          ("name", JStr "bigPositive"); ("verdict", JStr "pass");
+                        ];
+                    ] );
+                ("source", JNull);
+                ("source_mismatch", JNull);
+                ("states", JNum 1);
+                ("status", JNull);
+                ("summary", JObj [ ("fail", JNum 0); ("pass", JNum 1) ]);
+                ("trace_sha256", JNull);
+                ("unknown_top_level_fields", JArr []);
+              ] );
           ("expected_source", JStr "probe");
-          ("expected_stage", JStr "evaluate");
           ("fixture", JStr "bigint-beyond-i64-typescript");
           ( "invocation",
             JObj
@@ -692,18 +717,17 @@ let entry_bigint_beyond_i64_typescript =
                 ( "probe",
                   JStr
                     "Evaluator probe: run from the fixtures root, \
-                     `$HOME/.quint/rust-evaluator-v0.7.1/quint_evaluator \
+                     `$HOME/.quint/rust-evaluator-v0.8.0/quint_evaluator \
                      evaluate-at-state-from-stdin < \
-                     probes/bigint-beyond-i64.json` exited 101 with a panic at \
-                     src/itf.rs:144:43, BigInt value does not fit in i64. \
-                     Observed exit 101 and no result document. The checker \
-                     maps the non-zero exit to exit 2 at stage evaluate. \
-                     Request: probes/bigint-beyond-i64.json" );
+                     probes/bigint-beyond-i64.json` returned exit 0 with \
+                     {\"results\":[{\"value\":true}]}: the value beyond i64 \
+                     evaluates and yields the invariant's verdict. Request: \
+                     probes/bigint-beyond-i64.json" );
               ] );
           ( "requirement",
             JStr
-              "R36: a #bigint beyond i64 in an evaluated state exits 2 at \
-               stage evaluate" );
+              "R36: a #bigint beyond i64 in an evaluated state yields the \
+               invariant's verdict and is never an exit-2 path" );
         ];
     expected_human = None;
     derivation = None;
@@ -4504,10 +4528,10 @@ let entry_collision_record =
                     "Evaluator probe: at a record-typed position the two-key \
                      tag/value object is read as a variant, and field access \
                      panics. Command, run from the fixtures root: \
-                     $HOME/.quint/rust-evaluator-v0.7.1/quint_evaluator \
+                     $HOME/.quint/rust-evaluator-v0.8.0/quint_evaluator \
                      evaluate-at-state-from-stdin < \
                      probes/collision-record-field.json Observed at exit 101: \
-                     thread 'main' panicked at src/value.rs:779:18: Expected \
+                     thread 'main' panicked at src/value.rs:893:18: Expected \
                      record" );
               ] );
           ( "requirement",
@@ -4591,10 +4615,10 @@ let entry_collision_unit =
                     "Evaluator probe: at a record-typed position the one-key \
                      UNIT object is read as a unit value, and field access \
                      panics. Command, run from the fixtures root: \
-                     $HOME/.quint/rust-evaluator-v0.7.1/quint_evaluator \
+                     $HOME/.quint/rust-evaluator-v0.8.0/quint_evaluator \
                      evaluate-at-state-from-stdin < \
                      probes/unit-record-field.json Observed at exit 101: \
-                     thread 'main' panicked at src/value.rs:779:18: Expected \
+                     thread 'main' panicked at src/value.rs:893:18: Expected \
                      record" );
               ] );
           ( "requirement",
@@ -6926,7 +6950,11 @@ let entry_meta_source_absent_strict =
       JObj
         [
           ( "expected_diagnostic",
-            JObj [ ("must_contain", JArr [ JStr "decode"; JStr "source" ]) ] );
+            JObj
+              [
+                ( "must_contain",
+                  JArr [ JStr "decode"; JStr "#meta"; JStr "source" ] );
+              ] );
           ("expected_exit", JNum 2);
           ("expected_source", JStr "requirements");
           ("expected_stage", JStr "decode");
@@ -8273,7 +8301,7 @@ let entry_plain_pass =
                       JStr "source=plain/plain.qnt";
                       JStr "states=4";
                       JStr "status=ok";
-                      JStr "Quint 0.33.1";
+                      JStr "Quint 0.34.0";
                       JStr "quint_evaluator";
                       JStr "sha256=";
                       JStr "mode checktrace";
@@ -8369,7 +8397,7 @@ let entry_plain_pass =
                    JStr "source=plain/plain.qnt";
                    JStr "states=4";
                    JStr "status=ok";
-                   JStr "Quint 0.33.1";
+                   JStr "Quint 0.34.0";
                    JStr "quint_evaluator";
                    JStr "sha256=";
                    JStr "mode checktrace";

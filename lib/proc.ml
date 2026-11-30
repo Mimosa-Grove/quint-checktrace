@@ -1,3 +1,11 @@
+[@@@ocaml.text "/*"]
+
+(** Copyright 2026, Phill Clarke *)
+
+(** SPDX-License-Identifier: AGPL-3.0-or-later *)
+
+[@@@ocaml.text "/*"]
+
 (* Argv-only subprocess execution with a wall-clock bound. Standard output
    and standard error share one capture file, matching the recorded probe
    captures. Licence: AGPL-3.0-or-later; see README.md. *)

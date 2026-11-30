@@ -1,6 +1,14 @@
+[@@@ocaml.text "/*"]
+
+(** Copyright 2026, Phill Clarke *)
+
+(** SPDX-License-Identifier: AGPL-3.0-or-later *)
+
+[@@@ocaml.text "/*"]
+
 (* Seed-controlled decoder properties: totality, integer normalisation
    round-trip and report determinism. Each run prints its seed, records a
-   verdict digest for the same-seed comparison, and shrinks the first failing
+   verdict digest for the same-seed comparison and shrinks the first failing
    mutant input into a replay record. Licence: AGPL-3.0-or-later; see
    README.md. *)
 
@@ -30,7 +38,7 @@ let read_file path =
   close_in channel;
   text
 
-(* One generic runner: generate the cases, record the verdicts, and when a
+(* One generic runner: generate the cases, record the verdicts and when a
    case fails, shrink it with QCheck and keep the first replay record. *)
 
 let run ~cases ~seed ~gen ~print ~shrink ~verdict =
@@ -146,11 +154,10 @@ let gen_declarations state =
   in
   List.filter
     (fun (name, _) ->
-      if Hashtbl.mem seen name then false
-      else begin
-        Hashtbl.add seen name ();
-        true
-      end)
+      (not (Hashtbl.mem seen name))
+      &&
+      (Hashtbl.add seen name ();
+       true))
     declarations
 
 let rec gen_value depth state =

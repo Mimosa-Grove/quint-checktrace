@@ -18,6 +18,7 @@
   evaluator_cases
   report_cases
   gate_cases
+  fetch_cases
   resolver_scope_cases
   stage_order_cases
   descent_cases

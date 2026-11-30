@@ -1,3 +1,11 @@
+[@@@ocaml.text "/*"]
+
+(** Copyright 2026, Phill Clarke *)
+
+(** SPDX-License-Identifier: AGPL-3.0-or-later *)
+
+[@@@ocaml.text "/*"]
+
 (* Report rendering in both formats.
 
    Both formats are produced from one verdict model. The human report escapes
@@ -52,8 +60,7 @@ let lowercase_hex4 code = Printf.sprintf "\\u%04x" code
 let escape_text ?(quoted = false) text =
   let buf = Buffer.create (String.length text + 8) in
   String.iter
-    (fun c ->
-      match c with
+    (function
       | '\\' -> Buffer.add_string buf "\\\\"
       | '"' -> Buffer.add_string buf "\\\""
       | c when Char.code c < 0x20 ->

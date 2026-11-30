@@ -108,13 +108,33 @@ let test_wrong_quint_version () =
   | Error failure ->
       let message = Failure.to_string failure in
       Alcotest.(check bool) "stage quint" true (stage_named "quint" message);
-      check_tokens "wrong version" [ "0.0.0"; "0.33.1" ] message
+      check_tokens "wrong version" [ "0.0.0"; "0.34.0"; "accepted set" ] message
+
+let test_accepted_version () =
+  let path = script "echo 0.34.0\n" in
+  match Quint.version ~quint:path () with
+  | Ok () -> ()
+  | Error failure ->
+      Alcotest.fail
+        ("the accepted version was refused: " ^ Failure.to_string failure)
+
+let test_evaluator_pin_resolves () =
+  match Evaluator.resolve ~table:(table_path ()) () with
+  | Error failure -> Alcotest.fail (Failure.to_string failure)
+  | Ok resolved ->
+      Alcotest.(check bool)
+        "binary under the v0.8.0 installation" true
+        (contains resolved.Evaluator.path "rust-evaluator-v0.8.0");
+      Alcotest.(check int)
+        "digest length" 64
+        (String.length resolved.Evaluator.sha256)
 
 (* The evaluator invocation: panic mapping and the timeout. *)
 
 let test_panic_mapping () =
   let request =
-    read (file_in (file_in (fixtures ()) "probes") "bigint-beyond-i64.json")
+    read
+      (file_in (file_in (fixtures ()) "probes") "collision-record-field.json")
   in
   match Evaluator.run_request (real_evaluator ()) request with
   | Ok _ -> Alcotest.fail "expected a panic refusal"
@@ -248,12 +268,6 @@ let test_evaluation_fixtures () =
         "HandPrecedence",
         [ "belowOne"; "divLater" ],
         [ "divLater"; "1"; "QNT503" ] );
-      ( "bigint-beyond-i64-typescript",
-        file_in (fixtures ()) "bigint-beyond-i64-typescript.qnt",
-        file_in (fixtures ()) "bigint-beyond-i64-typescript.itf.json",
-        "BigOnly",
-        [ "bigPositive" ],
-        [ "evaluate" ] );
     ]
   in
   List.iter
@@ -395,6 +409,102 @@ let run_binary args =
 let run_binary_with program args =
   Proc.run_combined ~timeout:30.0 (Array.of_list (program :: args))
 
+(* A4: a nullary invariant produces the same report row as an equivalent
+   val, on a passing and on a failing trace. The specification text differs
+   only in the declaration qualifier. *)
+let test_invariant_as_val () =
+  let directory = temp_dir () in
+  let write name text =
+    let path = file_in directory name in
+    let channel = open_out path in
+    output_string channel text;
+    close_out channel;
+    path
+  in
+  let spec qualifier =
+    write (qualifier ^ ".qnt")
+      (Printf.sprintf
+         "module Holder {\n\
+         \  var count: int\n\n\
+         \  %s nonNegative = count >= 0\n\
+          }\n"
+         qualifier)
+  in
+  let trace =
+    write "holder.itf.json"
+      "{\"states\":[{\"#meta\":{\"index\":0},\"count\":{\"#bigint\":\"0\"}}],\"vars\":[\"count\"]}"
+  in
+  let fail_trace =
+    write "holder-fail.itf.json"
+      "{\"states\":[{\"#meta\":{\"index\":0},\"count\":{\"#bigint\":\"-1\"}}],\"vars\":[\"count\"]}"
+  in
+  let rows status spec trace =
+    let capture =
+      run_binary
+        [
+          spec;
+          trace;
+          "--main=Holder";
+          "--invariant=nonNegative";
+          "--format=json";
+        ]
+    in
+    Alcotest.(check bool) "exit status" true (capture.Proc.status = Some status);
+    let text = capture.Proc.output in
+    let json =
+      match (String.index_opt text '{', String.rindex_opt text '}') with
+      | Some first, Some last when last > first ->
+          String.sub text first (last - first + 1)
+      | _ -> Alcotest.fail "the capture carries no JSON report"
+    in
+    match Json_parse.parse json with
+    | Error error -> Alcotest.fail ("the report is not JSON: " ^ error.message)
+    | Ok document -> (
+        match Json_ast.member "invariants" document with
+        | Some rows -> rows
+        | None -> Alcotest.fail "the report carries no invariants")
+  in
+  let as_val = rows 0 (spec "val") trace in
+  let as_invariant = rows 0 (spec "invariant") trace in
+  Alcotest.(check bool)
+    "the same report rows on a pass" true
+    (Json_ast.equal as_val as_invariant);
+  let fail_val = rows 1 (spec "val") fail_trace in
+  let fail_invariant = rows 1 (spec "invariant") fail_trace in
+  Alcotest.(check bool)
+    "the same report rows on a fail" true
+    (Json_ast.equal fail_val fail_invariant);
+  let expected_fail_row =
+    match
+      Json_parse.parse
+        "{\"name\":\"nonNegative\",\"verdict\":\"fail\",\"state\":0,\"state_value\":{\"#meta\":{},\"count\":{\"#bigint\":\"-1\"}},\"rendering\":\"{ \
+         count: -1 }\"}"
+    with
+    | Error error ->
+        Alcotest.fail ("the expected row is not JSON: " ^ error.message)
+    | Ok document -> document
+  in
+  Alcotest.(check bool)
+    "the measured FAIL row (state 0, the state value, the rendering)" true
+    (Json_ast.equal fail_val (Json_ast.Array [ expected_fail_row ]))
+
+let test_above_i64_verdict () =
+  let capture =
+    run_binary
+      [
+        file_in (fixtures ()) "bigint-beyond-i64-typescript.qnt";
+        file_in (fixtures ()) "bigint-beyond-i64-typescript.itf.json";
+        "--main=BigOnly";
+        "--invariant=bigPositive";
+      ]
+  in
+  Alcotest.(check bool)
+    "exit 0, never 2 on the magnitude" true
+    (capture.Proc.status = Some 0);
+  check_tokens "verdict row"
+    [ "bigPositive"; "PASS"; "Summary: 1 pass, 0 fail" ]
+    capture.output
+
 let test_cli_matrix () =
   let expected =
     Corpus_support.load_json (file_in (fixtures ()) "cli-values.expected.json")
@@ -469,7 +579,7 @@ let test_path_shim () =
   (match saved with Some value -> Unix.putenv "PATH" value | None -> ());
   Alcotest.(check bool) "exit 2" true (capture.Proc.status = Some 2);
   Alcotest.(check bool) "stage quint" true (stage_named "quint" capture.output);
-  check_tokens "PATH shim" [ "0.0.0"; "0.33.1" ] capture.output
+  check_tokens "PATH shim" [ "0.0.0"; "0.34.0" ] capture.output
 
 let test_wrong_quint_precedes_evaluator () =
   let directory = temp_dir () in
@@ -542,6 +652,9 @@ let suite =
     Alcotest.test_case "missing evaluator" `Quick test_missing_evaluator;
     Alcotest.test_case "digest mismatch" `Quick test_digest_mismatch;
     Alcotest.test_case "wrong quint version" `Quick test_wrong_quint_version;
+    Alcotest.test_case "accepted quint version" `Quick test_accepted_version;
+    Alcotest.test_case "evaluator pin resolves" `Quick
+      test_evaluator_pin_resolves;
     Alcotest.test_case "panic mapping" `Quick test_panic_mapping;
     Alcotest.test_case "timeout mapping" `Quick test_timeout_mapping;
     Alcotest.test_case "request state" `Quick test_request_state;
@@ -550,6 +663,8 @@ let suite =
     Alcotest.test_case "loop counts" `Quick test_loop_counts;
     Alcotest.test_case "loop fail state value" `Quick test_loop_fail_state_value;
     Alcotest.test_case "probe replay" `Quick test_probe_replay;
+    Alcotest.test_case "above i64 verdict" `Quick test_above_i64_verdict;
+    Alcotest.test_case "invariant as val" `Quick test_invariant_as_val;
     Alcotest.test_case "CLI matrix" `Quick test_cli_matrix;
     Alcotest.test_case "PATH shim" `Quick test_path_shim;
     Alcotest.test_case "wrong quint precedes evaluator" `Quick

@@ -1,3 +1,11 @@
+[@@@ocaml.text "/*"]
+
+(** Copyright 2026, Phill Clarke *)
+
+(** SPDX-License-Identifier: AGPL-3.0-or-later *)
+
+[@@@ocaml.text "/*"]
+
 (* SHA-256 over the trace bytes. The digest is 64 lowercase hexadecimal
    characters. Licence: AGPL-3.0-or-later; see README.md. *)
 
@@ -89,7 +97,7 @@ let rotr x n =
 
 (** [shr x n] shifts the 32-bit word [x] right by [n] bits, filling with zeros.
 *)
-let shr x n = Int32.shift_right_logical x n
+let shr = Int32.shift_right_logical
 
 (** [get32 b i] reads the big-endian 32-bit word at byte offset [i]. *)
 let get32 (b : Bytes.t) i =

@@ -1,3 +1,11 @@
+[@@@ocaml.text "/*"]
+
+(** Copyright 2026, Phill Clarke *)
+
+(** SPDX-License-Identifier: AGPL-3.0-or-later *)
+
+[@@@ocaml.text "/*"]
+
 (* Derives the corpus gate's registry: one derivation record and one trace
    per derive invariant of the committed manifest. Each derivation runs the
    pinned Quint from the corpus tree root, so the trace's #meta.source and
@@ -29,13 +37,12 @@ let jarray key json =
   | _ -> None
 
 let rec mkdir_p path =
-  match Sys.file_exists path with
-  | true -> ()
-  | false ->
-      (match Filename.dirname path with
-      | "" | "." | "/" -> ()
-      | parent -> mkdir_p parent);
-      Unix.mkdir path 0o755
+  if not (Sys.file_exists path) then begin
+    (match Filename.dirname path with
+    | "" | "." | "/" -> ()
+    | parent -> mkdir_p parent);
+    Unix.mkdir path 0o755
+  end
 
 let move_file source target =
   mkdir_p (Filename.dirname target);

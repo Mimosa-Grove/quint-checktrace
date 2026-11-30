@@ -1,13 +1,34 @@
+[@@@ocaml.text "/*"]
+
+(** Copyright 2026, Phill Clarke *)
+
+(** SPDX-License-Identifier: AGPL-3.0-or-later *)
+
+[@@@ocaml.text "/*"]
+
 (* The Quint frontend: the pinned version check and the parse invocation.
    Both calls are argv-only and bounded. Licence: AGPL-3.0-or-later; see
    README.md. *)
 
-(** The Quint version this tool requires. *)
-let pinned_version = "0.33.1"
+(** The Quint versions this tool accepts, as exact version strings. The set is
+    closed: no prefix, range or prerelease matching. *)
+let accepted_versions = [ "0.34.0" ]
+
+(** The version the machine report carries. The accepted set is a singleton
+    today, so the reported pin is its only member. *)
+let pinned_version = List.hd accepted_versions
+
+(** The accepted set rendered for diagnostics, for example "0.34.0". *)
+let accepted_set =
+  "{"
+  ^ String.concat ", "
+      (List.map (fun version -> "\"" ^ version ^ "\"") accepted_versions)
+  ^ "}"
 
 (** Run [quint] with [--version] and compare the reported version with the
-    pinned version. Returns [Ok ()] on a match and [Error] with a failure when
-    the command cannot run, times out, fails or reports a different version. *)
+    accepted set. Returns [Ok ()] on a member and [Error] with a failure when
+    the command cannot run, times out, fails or reports a version outside the
+    set. *)
 let version ?(quint = "quint") ?(timeout = 30.0) () =
   match Proc.run_combined ~timeout [| quint; "--version" |] with
   | { Proc.spawn_error = Some error; _ } ->
@@ -16,12 +37,12 @@ let version ?(quint = "quint") ?(timeout = 30.0) () =
       Error (Failure.make "quint" "%s --version timed out" quint)
   | { Proc.status = Some 0; output; _ } ->
       let observed = String.trim output in
-      if observed = pinned_version then Ok ()
+      if List.mem observed accepted_versions then Ok ()
       else
         Error
           (Failure.make "quint"
-             "quint version %s is not the pinned version %s (%s)" observed
-             pinned_version quint)
+             "quint version %s is outside the accepted set %s (%s)" observed
+             accepted_set quint)
   | { Proc.status; output; _ } ->
       Error
         (Failure.make "quint" "%s --version exited with status %s: %s" quint
@@ -33,7 +54,7 @@ let version ?(quint = "quint") ?(timeout = 30.0) () =
 (** Run [quint] parse on [spec] and return the parsed IR document with the
     SHA-256 of the document text. Returns [Error] with a failure when the
     command cannot run, times out, emits no document, emits text that is not
-    JSON, or reports parse errors. *)
+    JSON or reports parse errors. *)
 let parse ?(quint = "quint") ?(timeout = 120.0) ~spec () =
   let ir_path = Filename.temp_file "quint-checktrace-ir" ".json" in
   let map_path = Filename.temp_file "quint-checktrace-map" ".json" in
@@ -65,17 +86,18 @@ let parse ?(quint = "quint") ?(timeout = 120.0) ~spec () =
             Error
               (Failure.make "parse" "the parse document for %s is not JSON: %s"
                  spec error.message)
-        | Ok ir ->
+        | Ok ir -> (
             let errors =
               match Json_ast.member "errors" ir with
               | Some (Json_ast.Array items) -> items
               | _ -> []
             in
-            if errors = [] then Ok (ir, Sha256.hex text)
-            else
-              Error
-                (Failure.make "parse" "the parse of %s reports %d error(s)" spec
-                   (List.length errors)))
+            match errors with
+            | [] -> Ok (ir, Sha256.hex text)
+            | _ ->
+                Error
+                  (Failure.make "parse" "the parse of %s reports %d error(s)"
+                     spec (List.length errors))))
   | { Proc.status; output; _ } ->
       cleanup ();
       Error

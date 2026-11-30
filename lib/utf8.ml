@@ -1,3 +1,11 @@
+[@@@ocaml.text "/*"]
+
+(** Copyright 2026, Phill Clarke *)
+
+(** SPDX-License-Identifier: AGPL-3.0-or-later *)
+
+[@@@ocaml.text "/*"]
+
 (* Strict UTF-8 validation over bytes. The decoder needs the byte offset of
    the first invalid sequence, so this module reports positions rather than
    raising. Licence: AGPL-3.0-or-later; see README.md. *)

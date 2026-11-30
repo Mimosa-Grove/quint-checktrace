@@ -1,3 +1,11 @@
+[@@@ocaml.text "/*"]
+
+(** Copyright 2026, Phill Clarke *)
+
+(** SPDX-License-Identifier: AGPL-3.0-or-later *)
+
+[@@@ocaml.text "/*"]
+
 (* Deadline benchmark: records how long the decoder's deadline machinery takes
    on this machine. It reports; it never fails a build. The cells are the flat
    list calibration (clock reads and path construction only) and the wide-member

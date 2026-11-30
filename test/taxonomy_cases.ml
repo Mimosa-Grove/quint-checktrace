@@ -1,6 +1,6 @@
 (* Regression cells: the time-sampled descent deadline, the s/e/c member
    descent without a structural classification, the legal record values a
-   shape-based classification would refuse, and the duplicate table key
+   shape-based classification would refuse and the duplicate table key
    refused without a reaching declaration.
    Licence: AGPL-3.0-or-later; see README.md. *)
 
@@ -224,7 +224,7 @@ let test_legal_record_values_are_accepted () =
    and 4,002 nodes pays the path construction per node, so the whole structural
    pass is one unchecked window under a node counter; the time-sampled tick
    refuses inside it. The clock is scripted, so the node the expiry lands on is
-   exact: read 1 is the state boundary, read 2 is the first node, and a
+   exact: read 1 is the state boundary, read 2 is the first node and a
    sampling tick would refuse thousands of nodes later instead of one. *)
 let wide_name_trace ?(width = 1024 * 1024) ?(nodes = 4002) () =
   let buffer = Buffer.create ((nodes * 4) + width + 64) in

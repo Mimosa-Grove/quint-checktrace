@@ -1,6 +1,6 @@
 (* Property runner: the seed-controlled resolver, evaluator-request,
    decoder-totality, integer-normalisation and report-determinism properties,
-   their same-seed verdict comparisons, the different-seed exploration check,
+   their same-seed verdict comparisons, the different-seed exploration check
    and mutation self-checks that prove each harness detects a broken engine.
    Usage: property_main [--seed=N] [--cases=N]
    Licence: AGPL-3.0-or-later; see README.md. *)

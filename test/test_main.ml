@@ -59,7 +59,7 @@ let test_patterns () =
     (Schema.pattern_match "^(0x[0-9a-fA-F]+|[0-9]+)$" "")
 
 let test_version () =
-  Alcotest.(check string) "version line" "quint-checktrace 0.1.0" Version.banner
+  Alcotest.(check string) "version line" "quint-checktrace 0.2.0" Version.banner
 
 let test_corpus () =
   if not (Corpus_support.corpus_gate ()) then Alcotest.fail "corpus gate failed"
@@ -78,6 +78,7 @@ let () =
       ("evaluator", Evaluator_cases.suite);
       ("report", Report_cases.suite);
       ("gate", Gate_cases.suite);
+      ("fetch", Fetch_cases.suite);
       ("resolver scope", Resolver_scope_cases.suite);
       ("stage order", Stage_order_cases.suite);
       ("descent", Descent_cases.suite);

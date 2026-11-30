@@ -1,9 +1,20 @@
+[@@@ocaml.text "/*"]
+
+(** Copyright 2026, Phill Clarke *)
+
+(** SPDX-License-Identifier: AGPL-3.0-or-later *)
+
+[@@@ocaml.text "/*"]
+
 (* Invariant and variable resolution against the Quint parse IR.
 
    Name resolution sees the main module's own declaration list and nothing
    else: an imported declaration is refused unless the main module wraps it.
-   The variable set follows the observed instance naming rule, whose qualifier
-   is the direct importer's module name plus the alias, not a recursive path.
+   The variable set follows the observed naming rules: an instance import
+   qualifies by the direct importer's module name plus its alias, or by the
+   imported module's name when it has no alias, never by a recursive path; a
+   parameterless import introduces the imported module's own variables
+   unqualified.
    Licence: AGPL-3.0-or-later; see README.md. *)
 
 type resolved = {
@@ -37,7 +48,7 @@ let modules ir =
   | _ -> []
 
 (** The name of a module node. *)
-let module_name json = name_of json
+let module_name = name_of
 
 (** The declaration list of a module node, empty when absent. *)
 let declarations json =
@@ -103,9 +114,7 @@ let declaring_modules ir wanted =
 let is_qualified name =
   let n = String.length name in
   let rec scan i =
-    if i + 1 >= n then false
-    else if name.[i] = ':' && name.[i + 1] = ':' then true
-    else scan (i + 1)
+    i + 1 < n && ((name.[i] = ':' && name.[i + 1] = ':') || scan (i + 1))
   in
   scan 0
 
@@ -139,7 +148,7 @@ let resolve_invariant ir ~main inv =
       match declaration_named main_json inv with
       | Some decl -> (
           match qualifier decl with
-          | "val" | "pureval" ->
+          | "val" | "pureval" | "invariant" ->
               if parameterised decl then
                 refuse
                   "declaration '%s' is parameterised (an expression of kind \
@@ -149,7 +158,7 @@ let resolve_invariant ir ~main inv =
           | other ->
               refuse
                 "declaration '%s' has qualifier '%s', which is not an \
-                 invariant; accepted qualifiers are val and pureval"
+                 invariant; accepted qualifiers are val, pureval and invariant"
                 inv other)
       | None -> (
           match declaring_modules ir inv with
@@ -196,6 +205,39 @@ let walk_variable_paths ir ~main add =
           add (prefix ^ name_of decl) (member "typeAnnotation" decl))
       (declarations module_json)
   in
+  (* A parameterless import introduces the imported module's variables into the
+     importing module unqualified. The walk is flat, so a chain of parameterless
+     imports adds every module's own variables at the same level; a module that
+     carries an instance or an alias is not modelled here. *)
+  let rec walk_flat chain module_json =
+    let mname = module_name module_json in
+    if List.mem mname chain then
+      refuse
+        "the import chain %s is recursive; variable paths are not derivable"
+        (String.concat " -> " (List.rev (mname :: chain)));
+    own_declarations module_json "";
+    List.iter
+      (fun decl ->
+        match kind decl with
+        | "instance" ->
+            refuse
+              "the import of module '%s' introduces an instance; the variable \
+               paths it introduces are not modelled"
+              mname
+        | "import" -> (
+            match string_member "protoName" decl with
+            | Some proto -> (
+                match find_module ir proto with
+                | Some target -> walk_flat (mname :: chain) target
+                | None ->
+                    refuse
+                      "import in module '%s' names module '%s', which is \
+                       absent from the IR"
+                      mname proto)
+            | None -> ())
+        | _ -> ())
+      (declarations module_json)
+  in
   let rec walk chain module_json prefix =
     let mname = module_name module_json in
     if List.mem mname chain then
@@ -207,54 +249,47 @@ let walk_variable_paths ir ~main add =
     List.iter
       (fun decl ->
         if kind decl = "instance" then
-          match
-            (string_member "protoName" decl, string_member "qualifiedName" decl)
-          with
-          | Some proto, Some alias -> (
+          match string_member "protoName" decl with
+          | None ->
+              refuse
+                "instance declaration in module '%s' carries no imported \
+                 module; its variable paths are not derivable"
+                mname
+          | Some proto -> (
+              let label =
+                match string_member "qualifiedName" decl with
+                | Some alias -> alias
+                | None -> proto
+              in
               match find_module ir proto with
               | Some target ->
-                  walk (mname :: chain) target (mname ^ "::" ^ alias ^ "::")
+                  let segment =
+                    match string_member "qualifiedName" decl with
+                    | Some alias -> alias
+                    | None -> proto
+                  in
+                  walk (mname :: chain) target (mname ^ "::" ^ segment ^ "::")
               | None ->
                   refuse
                     "instance '%s' in module '%s' imports module '%s', which \
                      is absent from the IR"
-                    alias mname proto)
-          | _ ->
-              refuse
-                "instance declaration in module '%s' carries no imported \
-                 module or no alias; its variable paths are not derivable"
-                mname
+                    label mname proto)
         else if kind decl = "import" then
           match string_member "protoName" decl with
           | Some proto -> (
               match find_module ir proto with
               | Some target ->
-                  let declares_var =
-                    List.exists (fun d -> kind d = "var") (declarations target)
-                  in
-                  let shape =
-                    match string_member "qualifiedName" decl with
-                    | None -> "star"
-                    | Some alias -> Printf.sprintf "name (as %s)" alias
-                  in
-                  if
-                    string_member "qualifiedName" decl = None
-                    && List.exists
-                         (fun d -> kind d = "instance")
-                         (declarations target)
-                  then
+                  if prefix <> "" then
                     refuse
-                      "the star import of module '%s' in module '%s' carries \
-                       an instance; the variable paths it introduces are not \
-                       modelled"
-                      proto mname
-                  else if declares_var then
-                    refuse
-                      "the %s import of module '%s' in module '%s' can \
-                       introduce the variables declared there; the variable \
-                       paths it introduces are not modelled"
-                      shape proto mname
-              | None -> ())
+                      "the import of module '%s' inside an instance path is \
+                       not modelled; its variable paths are not derivable"
+                      proto
+                  else walk_flat (mname :: chain) target
+              | None ->
+                  refuse
+                    "import in module '%s' names module '%s', which is absent \
+                     from the IR"
+                    mname proto)
           | None -> ())
       (declarations module_json)
   in

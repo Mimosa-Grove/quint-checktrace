@@ -1,3 +1,11 @@
+[@@@ocaml.text "/*"]
+
+(** Copyright 2026, Phill Clarke *)
+
+(** SPDX-License-Identifier: AGPL-3.0-or-later *)
+
+[@@@ocaml.text "/*"]
+
 (* Decoded ITF values. Integers carry canonical decimal text, never a
    floating-point value. Licence: AGPL-3.0-or-later; see README.md. *)
 

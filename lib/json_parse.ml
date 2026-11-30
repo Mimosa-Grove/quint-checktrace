@@ -1,6 +1,14 @@
+[@@@ocaml.text "/*"]
+
+(** Copyright 2026, Phill Clarke *)
+
+(** SPDX-License-Identifier: AGPL-3.0-or-later *)
+
+[@@@ocaml.text "/*"]
+
 (* JSON parser with byte-offset diagnostics and duplicate member retention.
    The decoder's pre-parse refusal classes need the offset of the first
-   invalid byte, of the end of input, or of the first trailing byte.
+   invalid byte, of the end of input or of the first trailing byte.
    Licence: AGPL-3.0-or-later; see README.md. *)
 
 type error_kind = Utf8 | Syntax

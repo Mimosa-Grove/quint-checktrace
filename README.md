@@ -1,7 +1,8 @@
 # quint-checktrace
 
 quint-checktrace checks that a software system's actual behaviour
-matches its formal [Quint](https://quint.sh/) specification, by comparing recorded
+matches its formal [Quint](https://github.com/quint-co/quint)
+specification ([project site](https://quint.sh/)), by comparing recorded
 execution traces against what the spec says should happen. The
 benefit of this package is that Quint models are only paper promises until something
 connects them to real code. This tool closes that gap, so bugs where
@@ -9,12 +10,13 @@ the implementation silently diverges from the verified design are
 caught automatically instead of by luck. To use it, run your
 system (or Quint itself) to produce a trace file. Point
 quint-checktrace at the trace plus the spec, and it reports pass,
-fail, or error. It generates a human-readable report and
+fail or error. It generates a human-readable report and
 machine-checkable records that work in CI.
 
 Status: the specification, the three JSON schemas and the fixture
 corpus are complete. The checker implements the decoder, the
 evaluator client, the human and machine reports and the corpus gate.
+This release is 0.2.0, pinned to Quint 0.34.0 and evaluator v0.8.0.
 
 ## Quick start
 
@@ -31,7 +33,7 @@ A passing check prints one row per invariant and a summary line:
 ── Trace check: ledger.qnt (module Ledger) ─────────────────────
    trace: out/ledger.itf.json  source=ledger.qnt
    states=4  status=ok
-   Quint 0.33.1  evaluator .../quint_evaluator sha256=0123456789ab  mode checktrace
+   Quint 0.34.0  evaluator .../quint_evaluator sha256=0123456789ab  mode checktrace
    The verdict covers the recorded states only; it is not a proof.
 
 Invariants
@@ -47,7 +49,7 @@ A violation exits 1 and quotes the failing state:
 ── Trace check: two-inv.qnt (module TwoInv) ───────────────────
    trace: out/two-inv.itf.json  source=violation/two-inv.qnt
    states=4  status=violation
-   Quint 0.33.1  evaluator .../quint_evaluator sha256=0123456789ab  mode checktrace
+   Quint 0.34.0  evaluator .../quint_evaluator sha256=0123456789ab  mode checktrace
    The verdict covers the recorded states only; it is not a proof.
 
 Invariants
@@ -61,8 +63,9 @@ The gate mode replays whole sets of checks at once instead of a single
 check:
 
 ```sh
-quint-checktrace --gate test/corpus/corpus test/corpus/manifest.json \
-  test/corpus/hand-verified
+./scripts/fetch-corpus.sh
+quint-checktrace --gate .corpus test/corpus/manifest.json \
+  fixtures/hand-verified
 ```
 
 ## What is a trace?
@@ -70,7 +73,8 @@ quint-checktrace --gate test/corpus/corpus test/corpus/manifest.json \
 A trace records a system's states step by step: one snapshot of the
 tracked variables per state. The format is the [Informal Trace
 Format](https://apalache-mc.org/docs/adr/015adr-trace.html) (ITF)
-defined by the Apalache project. It is plain JSON, one object per state,
+defined by the [Apalache](https://github.com/apalache-mc/apalache)
+project. It is plain JSON, one object per state,
 with writer libraries currently available in [Python, Rust, Go and
 TypeScript](https://apalache-mc.org/docs/adr/015adr-trace.html). By
 convention these files end in `.itf.json`.
@@ -103,7 +107,8 @@ Three sources:
   Checking a simulated trace is the sanity check: the simulator and
   the checker must agree.
 
-- **Apalache.** A verification run writes its counterexample with
+- **[Apalache](https://github.com/apalache-mc/apalache).** A
+  verification run writes its counterexample with
   `--out-itf`. Checking a counterexample is the pointed question: is
   this failure reproducible against the spec?
 
@@ -139,9 +144,10 @@ contract has three layers:
 - `fixtures/` - the specification-plus-trace pairs with expected
   outcomes that pin the checker's behaviour case by case (see The
   fixtures and the corpus, below).
-- `test/corpus/` - real-world Quint specifications harvested from
-  published packages and third-party projects, each with a recorded
-  verdict (the acceptance evidence, below).
+- `test/corpus/` - the manifest, the derivation records and the
+  recorded traces for the external Quint corpus (the acceptance
+  evidence, below). The corpus specifications themselves are fetched,
+  never stored.
 
 Design documents are maintained outside the repository and do not
 ship.
@@ -156,9 +162,9 @@ ship.
   row names the invariant, the state index and a rendering of the
   violating state, for example `FAIL at state 3: { count: 3 }`.
 - **Error (exit 2).** The check did not complete. The cause is a
-  usage error, a missing or mismatched Quint, a missing evaluator, or
+  usage error, a missing or mismatched Quint, a missing evaluator or
   a parse failure. It can also be a decode refusal, an unresolved
-  invariant, an evaluation error, a timeout, or an internal error.
+  invariant, an evaluation error, a timeout or an internal error.
   Exit 2 is never a specification violation, and exit 1 is never a
   could-not-run.
 
@@ -189,10 +195,14 @@ caught by comparison rather than by review.
 
 `test/corpus/` is the acceptance evidence: real Quint specifications
 harvested from published packages and third-party projects, each
-paired with a recorded verdict. The corpus exists to prove that the
-checker agrees with recorded outcomes on specifications it did not
-shape. That is the difference between passing your own tests and
-working on the Quint that exists in the wild.
+paired with a recorded verdict. The specifications are external:
+`scripts/fetch-corpus.sh` materialises the manifest-scoped set from the
+pinned corpus repository into the gitignored `.corpus` directory and
+verifies every file against its provenance row. The manifest, the
+derivation records and the traces stay in the repository. The corpus
+exists to prove that the checker agrees with recorded outcomes on
+specifications it did not shape. That is the difference between passing
+your own tests and working on the Quint that exists in the wild.
 
 The gate above replays the recorded corpus and the hand-verified
 fixtures, prints a counts line and the marker `== END OF GATE RUN ==`
@@ -224,18 +234,18 @@ opam exec -- dune build
 Quint is a runtime dependency. Install the pinned version:
 
 ```sh
-npm i @informalsystems/quint@0.33.1 -g
+npm i @informalsystems/quint@0.34.0 -g
 ```
 
 The pin is part of the release contract: the typed decoder is written
-against quint 0.33.1's parse output, and that release downloads the
+against Quint 0.34.0's parse output, and that release downloads the
 evaluator version the checker pins. The checker finds `quint` on `PATH`,
 or takes an explicit path with `--quint /path/to/quint`.
 
-The Rust evaluator v0.7.1 is the second runtime dependency. Quint
-downloads it on first use of the rust backend. Quint 0.33.1 fetches the
+The Rust evaluator v0.8.0 is the second runtime dependency. Quint
+downloads it on first use of the rust backend. Quint 0.34.0 fetches the
 evaluator from its own GitHub release and installs it at
-`~/.quint/rust-evaluator-v0.7.1/quint_evaluator`. Quint does not verify
+`~/.quint/rust-evaluator-v0.8.0/quint_evaluator`. Quint does not verify
 the download. quint-checktrace checks that binary's sha256 against the
 table shipped beside the binary (`bin/evaluator-digests.json`, one row,
 `linux-x86_64`) and refuses any other digest before a check starts. The
@@ -268,7 +278,12 @@ The repository toolchain is OCaml and Quint. The corpus generator is
 write the fixture tree under that directory. It recomputes each
 report's trace digest from the bytes it writes. The corpus gate's
 derivation script is `maintenance/derive_registry.exe`. Its recipe is
-in `docs/README.md`. Run the gates with:
+in `docs/README.md`. The specification model set lives in `specs/` and
+its gate is `scripts/spec-gate.sh`.
+
+## Tests
+
+The test entry point is `./run_tests.sh`:
 
 ```sh
 ./run_tests.sh
@@ -276,9 +291,11 @@ in `docs/README.md`. Run the gates with:
 
 That command builds the checker and the generator. It regenerates the
 fixture corpus in a scratch copy and diffs it against the committed
-tree. It parses every fixture specification with Quint 0.33.1, and
+tree. It parses every fixture specification with Quint 0.34.0, and
 runs the test suite and the seed-controlled property runner. It prints
-`RESULT: pass` or `RESULT: fail` and exits non-zero on failure.
+`RESULT: pass` or `RESULT: fail` and exits non-zero on failure. The
+suite runs 102 tests, in four gate layers: the build, the fixture
+regeneration, the specification parse and the test runner.
 
 The formatting and lint gates are ocamlformat 0.29.0 and Zanuda 2.0.0:
 
@@ -291,10 +308,12 @@ zanuda -dir .                    # advisory-level lint; exits 0 when clean
 ## Repository layout
 
 - `docs/` - the three JSON schemas, the corpus derivation recipe
-  (`docs/README.md`), and the benchmark record
+  (`docs/README.md`), the release notes and the benchmark record
   (`docs/benchmarks.md`).
 - `fixtures/` and `test/` - the regression net and the corpus
   described above.
+- `specs/` - the four Quint contract modules, and `scripts/` - the
+  corpus fetch and the specification gate.
 - `lib/`, `bin/`, `maintenance/` - the checker, its entry point and
   the corpus tooling.
 
