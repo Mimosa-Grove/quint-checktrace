@@ -88,4 +88,4 @@ jobs:
             "git+https://github.com/Mimosa-Grove/quint-audit.git#c676e36"
           opam install --yes quint-audit
       - name: Specification gate
-        run: ./scripts/spec-gate.sh
+        run: opam exec -- ./scripts/spec-gate.sh
