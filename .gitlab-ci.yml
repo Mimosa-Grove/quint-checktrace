@@ -137,8 +137,11 @@ spec-lint:
       # The specification lint baseline: every scoped .qnt must exit its
       # recorded code. The non-zero rows are quint-audit-side limitations
       # recorded in fixtures/README.md (the instance-qualified-invariant
-      # false positive and the integer-literal range refusal) and the three
-      # intentional synthetic regression specs.
+      # false positive and the integer-literal range refusal), the three
+      # intentional synthetic regression specs, and the imports regression
+      # specs - minimal name-resolution probes, not models, so their lint
+      # advisory is expected (unaliased-instance exits 1 under QL006,
+      # QL001 and QL009; nested-star lints clean).
       expected_rc() {
         case "$1" in
           fixtures/two-instance.qnt) echo 1;;
@@ -148,6 +151,7 @@ spec-lint:
           test/regressions/record-values/recvalue.qnt|\
           test/regressions/record-values/recvalue-list.qnt|\
           test/regressions/record-values/recvalue-variant.qnt) echo 1;;
+          test/regressions/imports/unaliased-instance.qnt) echo 1;;
           *) echo 0;;
         esac
       }
