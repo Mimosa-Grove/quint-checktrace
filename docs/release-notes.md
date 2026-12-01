@@ -1,8 +1,8 @@
 # Release notes
 
-## 0.3.0
+## 0.2.1
 
-The 0.3.0 release routes the ITF decoder through the published
+The 0.2.1 release routes the ITF decoder through the published
 [itf-ocaml](https://github.com/Mimosa-Grove/itf-ocaml) 0.1.0 library. The
 decoder keeps its refusal classes, stages, JSON paths and byte offsets. The
 library parses the trace and decodes the values. The checker keeps its own

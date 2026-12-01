@@ -1,6 +1,6 @@
 (lang dune 3.17)
 (name quint-checktrace)
-(version 0.3.0)
+(version 0.2.1)
 (generate_opam_files true)
 
 (package
