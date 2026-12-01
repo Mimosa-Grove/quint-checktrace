@@ -3,10 +3,10 @@
 The deadline mechanism is a shipping feature (`--deadline`); this file
 records its measured behaviour. A record, not a gate. The values below
 are what one machine measured. The
-test suite's deadline cells assert mechanism properties (one deadline check
-per visited node, expiry at the first check past the deadline) and carry no
-durations, so nothing in the suite depends on these numbers and no run fails
-because a machine is slow.
+test suite's deadline cells assert mechanism properties and carry no durations.
+The properties are one deadline check per visited node, and expiry at the
+first check past the deadline. Nothing in the suite depends on these numbers.
+No run fails because a machine is slow.
 
 ## What the deadline does
 
@@ -17,9 +17,9 @@ counter sampled every k nodes would multiply that bound by k.
 
 ## Method
 
-The cells run from `maintenance/bench_deadline`, which times the decode call
-with `Unix.gettimeofday` around it and prints the elapsed time, the nodes
-visited and the per-node cost. Each cell is one run: no average, no
+The cells run from `maintenance/bench_deadline`. That executable times the
+decode call with `Unix.gettimeofday` around it. It prints the elapsed time, the
+nodes visited and the per-node cost. Each cell is one run: no average, no
 discarded warm-up, no pass/fail.
 
 - Flat list: 4,000,000 single-character elements in one state, decoded and
@@ -45,17 +45,17 @@ x86_64, 4 vCPU, Intel Core Processor (Haswell, no TSX, IBRS), Linux
 
 Both wide cells reported stage `decode`, class 0, checkpoint "during the
 value descent". An earlier calibration measured a clock read at 44 ns per
-node; the flat-list cell above measures 212 ns per node for the whole typed
-descent, clock read included, so the tick is the smaller part of the
-per-node work. The same one-second cells were recorded at 1.012 s (4 MiB)
+node. The flat-list cell above measures 212 ns per node for the whole typed
+descent, clock read included. The tick is the smaller part of the per-node
+work. The same one-second cells were recorded at 1.012 s (4 MiB)
 and 1.017 s (16 MiB) in an earlier run of the same shape.
 
 ## Retired measured-control cell
 
 The suite once carried a measured-control deadline test. It derived its own
 deadline as 80 percent of a control run's elapsed time over a
-6,000,000-element trace and asserted the expiry stage against it, so both the
-input and the expectation were wall-clock derived.
+6,000,000-element trace. It asserted the expiry stage against that deadline,
+so both the input and the expectation were wall-clock derived.
 
 Recorded observations of that cell: the group passed alone in 28.1 s, and the
 same cell failed inside a 152-run concurrent sweep. No third run was taken;
@@ -66,14 +66,14 @@ assert node counts against a scripted clock and carry no duration.
 
 The suite runs the checker binary against wide-name traces at a 10 s
 deadline: 100,000 nodes at 4 MiB and 40,002 nodes at 16 MiB. At the per-node
-costs above that is roughly 103 s and 136 s of work against a 10 s deadline,
-so the refusal holds under any load and keeps a wide margin against a faster
-machine. Recorded on the same machine: exit 2 at 10.043 s (4 MiB) and
+costs above that is roughly 103 s and 136 s of work against a 10 s deadline.
+The refusal therefore holds under any load and keeps a wide margin against a
+faster machine. Recorded on the same machine: exit 2 at 10.043 s (4 MiB) and
 10.046 s (16 MiB), stage `decode`, the same value-descent checkpoint.
 
-The deadline also bounds the specification parse, which is why these cells
-take 10 s rather than the smallest legal value: at a 1 s deadline the parse
-allowance is a fraction of a second and the refusal can land at stage
+The deadline also bounds the specification parse. That bound is why these
+cells take 10 s rather than the smallest legal value. At a 1 s deadline the
+parse allowance is a fraction of a second. The refusal can then land at stage
 `parse` instead, which would pin a different property.
 
 ## Reproduction
@@ -84,6 +84,6 @@ _build/default/maintenance/bench_deadline.exe
 ```
 
 The suite cells are in the descent and taxonomy groups of `dune runtest`.
-Values move with the machine; the record's purpose is the shape of the
-result (a wide-name decode refuses within one node's work of its deadline,
-and the per-node cost scales with the path length), not the values.
+Values move with the machine. The record's purpose is the shape of the
+result, not the values. A wide-name decode refuses within one node's work of
+its deadline. The per-node cost scales with the path length.

@@ -21,9 +21,12 @@ Changes in this release:
   request and the report carry the writer's canonical bytes. A record whose
   field set the library's value model refuses, while the declared type accepts
   it, carries the checker's own rendering instead.
-- The declared type governs at every typed position. A one-key `tag` object at
-  a non-variant position reads as a record. An integer shape at a record
-  position whose fields accept the value decodes as a record.
+- The declared type governs acceptance at every typed position. The value form
+  governs classification. A one-key `tag` object at a non-variant position
+  reads as a record. A two-key `tag`/`value` object whose `tag` is not a JSON
+  string is a malformed variant at class 10, whatever the declared type. An
+  integer shape at a record position whose fields accept the value decodes as
+  a record.
 - An integer text with a leading zero, a `-0` or a `00` at an `int` position is
   refused at class 12. The library's canonical-text rule governs that position.
 - `loop` and `#meta.index` accept a bare JSON integer lexeme only. A number
@@ -37,9 +40,9 @@ the new dependency and the integer-text rule.
 ## 0.2.0
 
 The release follows the Quint 0.34.0 pin. The pin pair is Quint 0.34.0 and
-evaluator v0.8.0; the evaluator digest stays in `bin/evaluator-digests.json`,
-and the checker refuses any Quint version outside the accepted set
-`{"0.34.0"}`.
+evaluator v0.8.0. The evaluator digest stays in
+`bin/evaluator-digests.json`. The checker refuses any Quint version outside
+the accepted set `{"0.34.0"}`.
 
 Changes in this release:
 
@@ -57,8 +60,8 @@ Changes in this release:
   verdict. It is no longer an evaluation-stage error.
 - The corpus is external. `scripts/fetch-corpus.sh` materialises the
   manifest-scoped set from `Mimosa-Grove/quint-corpus` at the pinned commit
-  into the gitignored `.corpus` directory, verifies every file against its
-  provenance row, and succeeds offline on a second run. The gate and the
+  into the gitignored `.corpus` directory. It verifies every file against its
+  provenance row. It succeeds offline on a second run. The gate and the
   suite refuse with a named absence when the corpus is absent.
 - The hand-verified fixture set is read from `fixtures/hand-verified`.
 - The four Quint contract modules ship under `specs/`, with their gate in
@@ -66,6 +69,6 @@ Changes in this release:
 - The derivation records and traces are re-derived at the pin. The gate
   counts are unchanged: 67 entries, 75 runnable rows, 85 triples, 85
   agreeing, 27 exclusions, 8 hand-verified fixtures.
-- CI installs and asserts Quint 0.34.0 on both forges, fetches the corpus,
+- CI installs and asserts Quint 0.34.0 on both forges. It fetches the corpus,
   runs the suite and the gate replay, and runs the specification gate on
   branch and tag pipelines.

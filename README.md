@@ -2,7 +2,7 @@
 
 quint-checktrace checks that a software system's actual behaviour
 matches its formal [Quint](https://github.com/quint-co/quint)
-specification ([project site](https://quint.sh/)), by comparing recorded
+specification ([project site](https://quint.sh/)). It compares recorded
 execution traces against what the spec says should happen. The
 benefit of this package is that Quint models are only paper promises until something
 connects them to real code. This tool closes that gap, so bugs where
@@ -192,15 +192,15 @@ and recorded traces are committed here.
 
 `fixtures/` is the regression net: 125 edge fixtures and 8
 hand-verified fixtures, 134 specification files in all. Each fixture
-pairs a specification and a trace with a complete expected outcome,
-so a decoder, report or evaluator change that alters a verdict is
-caught by comparison rather than by review.
+pairs a specification and a trace with a complete expected outcome.
+Comparison, not review, catches any decoder, report or evaluator
+change that alters a verdict.
 
 `test/corpus/` is the acceptance evidence: real Quint specifications
 harvested from published packages and third-party projects, each
-paired with a recorded verdict. The specifications are external:
+paired with a recorded verdict. The specifications are external.
 `scripts/fetch-corpus.sh` materialises the manifest-scoped set from the
-pinned corpus repository into the gitignored `.corpus` directory and
+pinned corpus repository into the gitignored `.corpus` directory. It
 verifies every file against its provenance row. The manifest, the
 derivation records and the traces stay in the repository. The corpus
 exists to prove that the checker agrees with recorded outcomes on
@@ -208,7 +208,7 @@ specifications it did not shape. That is the difference between passing
 your own tests and working on the Quint that exists in the wild.
 
 The gate above replays the recorded corpus and the hand-verified
-fixtures, prints a counts line and the marker `== END OF GATE RUN ==`
+fixtures. It prints a counts line and the marker `== END OF GATE RUN ==`
 on every exit, and exits 1 on any disagreement. A missing marker is a
 crashed gate, never a pass.
 
@@ -246,8 +246,8 @@ Quint is a runtime dependency. Install the pinned version:
 npm i @informalsystems/quint@0.34.0 -g
 ```
 
-The pin is part of the release contract: the typed decoder is written
-against Quint 0.34.0's parse output, and that release downloads the
+The pin is part of the release contract. The typed decoder is written
+against Quint 0.34.0's parse output. That release downloads the
 evaluator version the checker pins. The checker finds `quint` on `PATH`,
 or takes an explicit path with `--quint /path/to/quint`.
 
