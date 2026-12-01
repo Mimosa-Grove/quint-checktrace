@@ -5277,8 +5277,8 @@ let entry_hand_bigint =
          92233\n\
          and 72036854775807. The stored width is the leading chunk's digits \
          plus 14 per\n\
-         non-leading chunk, which is 5 + 14 = 19 digits, and e + 1 is 19, so \
-         the width\n\
+         non-leading chunk, which is 5 + 14 = 19 digits. e + 1 is 19, so the \
+         width\n\
          rule holds. The decimal text is the leading chunk followed by the \
          second chunk\n\
          padded to 14 digits: 9223372036854775807. That value is the largest \
@@ -5368,10 +5368,9 @@ let entry_hand_evaluation_error =
          condition as QNT500 for an equivalent run. The checker resolves \
          constants\n\
          from the parsed model and forwards the invariant expression to the\n\
-         evaluator; an expression that reads an unbound constant produces an \
+         evaluator. An expression that reads an unbound constant produces an \
          error\n\
-         result, and an error result is never a verdict. The failure order \
-         places\n\
+         result. An error result is never a verdict. The failure order places\n\
          evaluate after decode, so the diagnostic names stage evaluate. A \
          could-not-run\n\
          is exit 2 and is never a specification violation.\n";
@@ -5473,14 +5472,16 @@ let entry_hand_init_fail =
          Reasoning: positive is count > 0. State 0 carries count 0, and 0 is not\n\
          greater than 0, so the invariant is false at the first state. The \
          checker\n\
-         evaluates state 0 like every other recorded state, records the FAIL \
-         there and\n\
-         stops evaluating that invariant, because the earliest witness is the \
+         evaluates state 0 like every other recorded state. It records the \
+         FAIL there\n\
+         and stops evaluating that invariant, because the earliest witness is \
+         the\n\
          verdict.\n\
          The first violating state is index 0. The expected row also records the\n\
          forwarded state at that index, {\"count\": {\"#bigint\": \"0\"}, \
          \"#meta\":\n\
-         {}}, derived from the trace's state 0 and R21's empty forwarded #meta.\n";
+         {}}. That value is derived from the trace's state 0 and R21's empty\n\
+         forwarded #meta.\n";
     hand = true;
   }
 
@@ -5611,14 +5612,16 @@ let entry_hand_mixed =
          and 3, so\n\
          the expression is first false at index 3. nonNegative is count >= 0, \
          which is\n\
-         true at all four states; the early stop applies only to belowThree, so\n\
-         nonNegative is evaluated to the end of the trace and is reported \
+         true at all four states. The early stop applies only to belowThree.\n\
+         nonNegative is therefore evaluated to the end of the trace and is \
+         reported\n\
          PASS. One\n\
          failure is enough for exit 1, and the summary counts one pass and one \
          fail.\n\
          The FAIL row also records the forwarded state at index 3, {\"count\":\n\
-         {\"#bigint\": \"3\"}, \"#meta\": {}}, derived from the trace's state \
-         3 and\n\
+         {\"#bigint\": \"3\"}, \"#meta\": {}}. That value is derived from the \
+         trace's\n\
+         state 3 and\n\
          R21's empty forwarded #meta.\n";
     hand = true;
   }
@@ -5722,9 +5725,9 @@ let entry_hand_pass =
          covers the\n\
          recorded states only; no claim is made about the specification. \
          Nothing in\n\
-         the trace is undecodable: the only variable is count, declared int, \
+         the trace is undecodable. The only variable is count, declared int, \
          present\n\
-         in all three states, and every integer is in the decimal #bigint form.\n";
+         in all three states. Every integer is in the decimal #bigint form.\n";
     hand = true;
   }
 
@@ -5838,10 +5841,11 @@ let entry_hand_precedence_scope =
         "Property: a later evaluation error for an invariant already recorded \
          FAIL\n\
          at an earlier state does not turn the run into exit 2.\n\n\
-         Expected result: exit 1. Two verdict rows sorted by name: nonNegative \
-         PASS,\n\
-         and zeroDiv FAIL at state index 0 with rendering { count: 0 } and the\n\
-         forwarded state { count: 0 } plus the empty #meta object.\n\n\
+         Expected result: exit 1. Two verdict rows sorted by name. nonNegative \
+         is\n\
+         PASS. zeroDiv is FAIL at state index 0. Its rendering is { count: 0 \
+         }, with\n\
+         the forwarded state { count: 0 } plus the empty #meta object.\n\n\
          Reasoning: the trace records count 0, 1 and 2 at indexes 0 to 2. \
          zeroDiv\n\
          is 10 / (1 - count) < 0. At state 0 the divisor is 1, the quotient is \
@@ -5850,23 +5854,20 @@ let entry_hand_precedence_scope =
          stop then\n\
          ends zeroDiv: it is not evaluated at states 1 and 2. At state 1 the \
          divisor\n\
-         would be 0, which would be an evaluation error; that evaluation is \
+         would be 0, which would be an evaluation error. That evaluation is \
          never\n\
-         performed, and the early-stop rule (R23, R31) places a state at which \
-         an\n\
-         invariant is not evaluated because its FAIL was already recorded \
-         outside the\n\
-         exit-2 scope.\n\
+         performed. The early-stop rule (R23, R31) places this state outside the\n\
+         exit-2 scope, because the invariant's FAIL was already recorded.\n\
          nonNegative is count >= 0, true at all three states and evaluated \
          through\n\
          state 2, so it PASSes. The report therefore carries one FAIL and one \
          PASS and\n\
          the run exits 1.\n\n\
          Cross-check, performed after the hand derivation and not used to \
-         derive it: the\n\
-         state-0 expressions were evaluated once through the pinned evaluator, \
-         which\n\
-         returned true for nonNegative and false for zeroDiv, and the state-1\n\
+         derive it.\n\
+         The state-0 expressions were evaluated once through the pinned \
+         evaluator. It\n\
+         returned true for nonNegative and false for zeroDiv. The state-1\n\
          evaluation of zeroDiv returned the division-by-zero error. The \
          expected outcome\n\
          below was fixed before that run and is unchanged.\n";
@@ -5963,46 +5964,47 @@ let entry_hand_precedence =
          is true.\n\
          divLater is 10 / (1 - count) > -100. At state 0 the divisor is 1, so \
          the value\n\
-         is 10 and the comparison is true; the invariant passes at state 0 and \
+         is 10 and the comparison is true. The invariant passes at state 0 and \
          stays\n\
          active at state 1. At state 1 count is 1, so belowOne is false and is \
          recorded\n\
          as FAIL at index 1. Every invariant is evaluated at every recorded \
-         state, and\n\
-         the checker sends one call per state carrying every invariant still \
+         state.\n\
+         The checker sends one call per state, carrying every invariant still \
          active at\n\
-         that state, so the state-1 call carries belowOne and divLater \
-         together. In that\n\
+         that state. The state-1 call therefore carries belowOne and divLater \
+         together.\n\
+         In that\n\
          call divLater's divisor is 0, and division by zero is an evaluation \
          error. An\n\
          evaluation error in any evaluation the checker performs makes the run \
          exit 2,\n\
          so the run stops there. An exit-2 outcome is the exit code and the \
          named stage\n\
-         with no verdict rows; the belowOne FAIL at state 1 is part of the \
+         with no verdict rows. The belowOne FAIL at state 1 is part of the \
          reasoning,\n\
          not an expected row.\n\n\
-         Re-derivation from the specification text: at state 0 the divisor 1 - \
+         Re-derivation from the specification text. At state 0 the divisor 1 - \
          count is\n\
-         1, so divLater is 10 > -100 and true; belowOne is 0 < 1 and true. At \
+         1, so divLater is 10 > -100 and true. belowOne is 0 < 1 and true. At \
          state 1\n\
-         belowOne is 1 < 1 and false, so belowOne is recorded FAIL at index 1; \
+         belowOne is 1 < 1 and false, so belowOne is recorded FAIL at index 1. \
          divLater\n\
-         has not failed, so R23's early stop does not apply to it and it stays \
+         has not failed. R23's early stop therefore does not apply to it, and \
+         it stays\n\
          active.\n\
          In the state-1 call divLater's divisor is 0, and division by zero is an\n\
          evaluation error. R31 makes an evaluation error in any performed \
          evaluation\n\
          fatal: the whole run exits 2, so the completed FAIL does not mask it. \
          This\n\
-         expectation was derived from the specification text; the two \
+         expectation was derived from the specification text. The two \
          expressions\n\
-         were then run once through the pinned evaluator as a cross-check, and \
-         the\n\
+         were then run once through the pinned evaluator as a cross-check. The\n\
          captures fixtures/probes/hand-precedence-state0.out and\n\
          fixtures/probes/hand-precedence-state1.out record the matching \
-         results (true\n\
-         at state 0; false with QNT503 at state 1).\n";
+         results: true\n\
+         at state 0, false with QNT503 at state 1.\n";
     hand = true;
   }
 
@@ -6128,8 +6130,8 @@ let entry_hand_violation =
          rendering\n\
          sorts the single field count and renders the integer in decimal, giving\n\
          { count: 3 }. The expected row also records the forwarded state at that\n\
-         index, {\"count\": {\"#bigint\": \"3\"}, \"#meta\": {}}, derived from \
-         the\n\
+         index, {\"count\": {\"#bigint\": \"3\"}, \"#meta\": {}}. That value \
+         is derived from the\n\
          trace's state 3 and R21's empty forwarded #meta.\n";
     hand = true;
   }

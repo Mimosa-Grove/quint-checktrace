@@ -5,7 +5,7 @@ Expected result: exit 0. One verdict row, atMax PASS.
 
 Reasoning: the object has s equal to 1, e equal to 18 and two chunks, 92233
 and 72036854775807. The stored width is the leading chunk's digits plus 14 per
-non-leading chunk, which is 5 + 14 = 19 digits, and e + 1 is 19, so the width
+non-leading chunk, which is 5 + 14 = 19 digits. e + 1 is 19, so the width
 rule holds. The decimal text is the leading chunk followed by the second chunk
 padded to 14 digits: 9223372036854775807. That value is the largest signed
 64-bit integer, so it is inside the evaluator's range, and the normalised

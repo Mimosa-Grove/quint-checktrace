@@ -3,9 +3,9 @@
 Each request file is a self-contained input to the pinned evaluator, and each
 matching output file is the recorded capture of that run. Each request carries
 the evaluator `table` and the expression under test. The scalar fixtures use a
-minimal table (the evaluator resolves a variable by name, so one variable
-declaration is enough); the instance fixtures carry the parsed table the
-fixture's specification produces, because the state names are
+minimal table, because the evaluator resolves a variable by name, so one
+variable declaration is enough. The instance fixtures carry the parsed table
+the fixture's specification produces, because the state names are
 instance-qualified.
 
 Run a request from this directory:
@@ -43,6 +43,6 @@ difference between the two results is the reason the decoder normalises before
 evaluation.
 
 The two `hand-precedence-*` records are a cross-check, not the source of the
-hand-verified fixture's expectation: the outcome was derived from the
-specification text first, and these captures record the one-time run that
+hand-verified fixture's expectation. The outcome was derived from the
+specification text first. These captures record the one-time run that
 followed it. The fixture's `expected_source` stays `hand`.

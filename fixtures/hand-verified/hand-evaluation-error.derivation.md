@@ -9,7 +9,7 @@ Reasoning: C is a constant with no default and no instance binding. The
 constant is therefore unbound in the main module, and Quint reports the same
 condition as QNT500 for an equivalent run. The checker resolves constants
 from the parsed model and forwards the invariant expression to the
-evaluator; an expression that reads an unbound constant produces an error
-result, and an error result is never a verdict. The failure order places
+evaluator. An expression that reads an unbound constant produces an error
+result. An error result is never a verdict. The failure order places
 evaluate after decode, so the diagnostic names stage evaluate. A could-not-run
 is exit 2 and is never a specification violation.
