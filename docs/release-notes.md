@@ -23,10 +23,10 @@ Changes in this release:
   it, carries the checker's own rendering instead.
 - The declared type governs acceptance at every typed position. The value form
   governs classification. A one-key `tag` object at a non-variant position
-  reads as a record. A two-key `tag`/`value` object whose `tag` is not a JSON
-  string is a malformed variant at class 10, whatever the declared type. An
-  integer shape at a record position whose fields accept the value decodes as
-  a record.
+  reads as a record. An exact two-key `tag`/`value` object is a malformed
+  variant at class 10 when its `tag` is not a JSON string. This holds at every
+  position whose declared type is not a record. An integer shape at a record
+  position whose fields accept the value decodes as a record.
 - An integer text with a leading zero, a `-0` or a `00` at an `int` position is
   refused at class 12. The library's canonical-text rule governs that position.
 - `loop` and `#meta.index` accept a bare JSON integer lexeme only. A number

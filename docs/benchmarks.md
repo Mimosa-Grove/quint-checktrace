@@ -4,7 +4,7 @@ The deadline mechanism is a shipping feature (`--deadline`); this file
 records its measured behaviour. A record, not a gate. The values below
 are what one machine measured. The
 test suite's deadline cells assert mechanism properties and carry no durations.
-The properties are one deadline check per visited node, and expiry at the
+The properties are one deadline check per visited node and expiry at the
 first check past the deadline. Nothing in the suite depends on these numbers.
 No run fails because a machine is slow.
 
