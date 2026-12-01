@@ -14,6 +14,7 @@ variables:
   OCAMLFORMAT_VERSION: "0.29.0"
   ZANUDA_VERSION: "2.0.0"
   QUINT_AUDIT_PIN: "git+https://github.com/Mimosa-Grove/quint-audit.git#c676e36"
+  ITF_OCAML_PIN: "git+https://github.com/Mimosa-Grove/itf-ocaml.git#c356df97aa32f194fb38edc0f46d6285e8d7f8c4"
   OPAMROOT: "$CI_PROJECT_DIR/.ci-deps/opam"
 
 cache:
@@ -59,9 +60,10 @@ default:
       fi
     - eval "$(opam env --switch="$OCAML_VERSION" --set-switch)"
     - opam pin add --yes quint-audit "$QUINT_AUDIT_PIN"
+    - opam pin add --yes itf-ocaml "$ITF_OCAML_PIN"
     - opam install --yes "dune.$DUNE_VERSION" cmdliner alcotest qcheck
       "ocamlformat.$OCAMLFORMAT_VERSION" "zanuda.$ZANUDA_VERSION"
-      quint-audit
+      quint-audit itf-ocaml
     - test "$(dune --version)" = "$DUNE_VERSION"
     - test "$(ocamlformat --version)" = "$OCAMLFORMAT_VERSION"
     - test "$(ocamlopt -version)" = "$OCAML_VERSION"

@@ -24,6 +24,11 @@ jobs:
       - uses: ocaml/setup-ocaml@v3
         with:
           ocaml-compiler: "5.3"
+      - name: Pin itf-ocaml 0.1.0
+        run: |
+          opam pin add --yes itf-ocaml \
+            "git+https://github.com/Mimosa-Grove/itf-ocaml.git#c356df97aa32f194fb38edc0f46d6285e8d7f8c4"
+          opam install --yes itf-ocaml
       - name: Install dependencies
         run: |
           opam install . --deps-only --with-test --yes

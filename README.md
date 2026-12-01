@@ -217,9 +217,15 @@ crashed gate, never a pass.
 The checker is built from OCaml 5.3 sources. You need OCaml 5.3, dune
 and opam.
 
+The checker depends on [itf-ocaml](https://github.com/Mimosa-Grove/itf-ocaml)
+0.1.0, the ITF reader and writer. The release is not in the opam repository
+yet. Pin it from its repository before the install:
+
 ```sh
 git clone https://github.com/Mimosa-Grove/quint-checktrace
 cd quint-checktrace
+opam pin add --yes itf-ocaml \
+  "git+https://github.com/Mimosa-Grove/itf-ocaml.git#0.1.0"
 opam install . --yes
 eval $(opam env)
 ```

@@ -1,6 +1,6 @@
 (lang dune 3.17)
 (name quint-checktrace)
-(version 0.2.0)
+(version 0.3.0)
 (generate_opam_files true)
 
 (package
@@ -8,7 +8,7 @@
  (synopsis "Trace-to-specification conformance for Quint")
  (description
   "Checks recorded execution traces against a Quint specification's invariants, with a digest-pinned evaluator and a CI gate")
- (depends ocaml dune itf-ocaml cmdliner alcotest qcheck)
+ (depends ocaml dune (itf-ocaml (= 0.1.0)) cmdliner alcotest qcheck)
  (authors "Phill Clarke <phill@mimosadev.org>")
  (maintainers "Phill Clarke <phill@mimosadev.org>")
  (license "AGPL-3.0-or-later")

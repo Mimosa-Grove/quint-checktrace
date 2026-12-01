@@ -1,5 +1,33 @@
 # Release notes
 
+## 0.3.0
+
+The 0.3.0 release routes the ITF decoder through the published
+[itf-ocaml](https://github.com/Mimosa-Grove/itf-ocaml) 0.1.0 library. The
+decoder keeps its refusal classes, stages, JSON paths and byte offsets. The
+library parses the trace and decodes the values. The checker keeps its own
+type-directed pass over the decoded values. Every verdict is unchanged. The
+corpus gate reports the same counts on the 0.2.0 baseline and on this release.
+The counts are 67 entries, 75 runnable rows, 85 triples, 85 agreeing, 27
+exclusions and 8 hand-verified fixtures. The fixture expectations carry the
+same refusal-class distribution on both trees.
+
+Changes in this release:
+
+- The ITF decoder reads through `itf-ocaml.itf` 0.1.0. `quint-checktrace.opam`
+  declares `itf-ocaml` {= "0.1.0"}. Both CI workflows install the library from
+  the published repository at the pinned commit.
+- The value encoder renders through the `itf-ocaml` writer. The evaluator
+  request and the report carry the writer's canonical bytes.
+- The CLI resolves the declared types for each position before the structural
+  walk. A decode refusal reports the same class and path from the library API
+  and from the shipped binary.
+- A trace whose integer shape carries a malformed member is refused at class
+  12 or 13. The class follows the declared type at the position.
+
+The 0.2.0 line's behaviour is unchanged. The version boundary marks the new
+dependency, not a change in verdicts.
+
 ## 0.2.0
 
 The release follows the Quint 0.34.0 pin. The pin pair is Quint 0.34.0 and
