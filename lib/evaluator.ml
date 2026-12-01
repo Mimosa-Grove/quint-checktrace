@@ -225,9 +225,7 @@ let canonical_integer text =
     incr index
   done;
   let digits = String.sub text !index (length - !index) in
-  if digits = "0" then "0"
-  else if negative then "-" ^ digits
-  else digits
+  if digits = "0" then "0" else if negative then "-" ^ digits else digits
 
 (** The library value behind a decoded value. Every value here comes from the
     library reader or from the typed pass over a library-validated value, so it

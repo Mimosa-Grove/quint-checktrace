@@ -668,15 +668,15 @@ let test_writer_rendering () =
   let lib_map entries =
     match Itf.Value.map entries with
     | Ok value -> value
-    | Error error -> Alcotest.fail ("test map: " ^ Itf.Value.kind_name error.kind)
+    | Error error ->
+        Alcotest.fail ("test map: " ^ Itf.Value.kind_name error.kind)
   in
   let cases =
     [
       ( "record field order",
         Itf_value.Record
           [ ("b", Itf_value.Int "1"); ("a", Itf_value.Bool true) ],
-        lib_record
-          [ ("b", lib_int "1"); ("a", Itf.Value.bool true) ] );
+        lib_record [ ("b", lib_int "1"); ("a", Itf.Value.bool true) ] );
       ( "set rendered order",
         Itf_value.Set [ Itf_value.Int "2"; Itf_value.Int "1" ],
         Itf.Value.set [ lib_int "2"; lib_int "1" ] );
@@ -687,10 +687,8 @@ let test_writer_rendering () =
             (Itf_value.Str "a", Itf_value.Int "1");
           ],
         lib_map
-          [
-            [ lib_string "b"; lib_int "2" ];
-            [ lib_string "a"; lib_int "1" ];
-          ] );
+          [ [ lib_string "b"; lib_int "2" ]; [ lib_string "a"; lib_int "1" ] ]
+      );
       ( "variant payload",
         Itf_value.Variant
           ("Some", Itf_value.Tuple [ Itf_value.Str "x"; Itf_value.Int "1" ]),
@@ -698,9 +696,13 @@ let test_writer_rendering () =
           (Itf.Value.tuple [ lib_string "x"; lib_int "1" ]) );
       ( "nested record",
         Itf_value.List
-          [ Itf_value.Record [ ("y", Itf_value.Bool false); ("x", Itf_value.Unit) ] ],
+          [
+            Itf_value.Record
+              [ ("y", Itf_value.Bool false); ("x", Itf_value.Unit) ];
+          ],
         Itf.Value.list
-          [ lib_record [ ("y", Itf.Value.bool false); ("x", Itf.Value.unit) ] ] );
+          [ lib_record [ ("y", Itf.Value.bool false); ("x", Itf.Value.unit) ] ]
+      );
     ]
   in
   List.iter

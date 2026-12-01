@@ -25,8 +25,8 @@ let check_accepted label decls value =
   | Ok _ -> ()
   | Error refusal ->
       Alcotest.fail
-        (Printf.sprintf "%s: refused at class %d: %s" label refusal.Decoder.klass
-           refusal.Decoder.message)
+        (Printf.sprintf "%s: refused at class %d: %s" label
+           refusal.Decoder.klass refusal.Decoder.message)
 
 let test_narrowed_variant_position () =
   check_class "taxonomy: malformed variant position"
@@ -34,21 +34,41 @@ let test_narrowed_variant_position () =
     "{\"tag\":true,\"value\":true}" 13
 
 let test_non_canonical_int_text () =
-  check_class "taxonomy: non-canonical int text" [ ("v", Ir_types.Int) ]
+  check_class "taxonomy: non-canonical int text"
+    [ ("v", Ir_types.Int) ]
     "{\"#bigint\":\"007\"}" 12
 
-let malformed_shape = "{\"s\":{\"#bigint\":\"1\"},\"e\":{\"#bigint\":\"0\"},\"c\":[{\"#tup\":[]}]}"
+let malformed_shape =
+  "{\"s\":{\"#bigint\":\"1\"},\"e\":{\"#bigint\":\"0\"},\"c\":[{\"#tup\":[]}]}"
 
 let test_structural_refusal_rows () =
-  check_class "taxonomy: structural refusal at int" [ ("v", Ir_types.Int) ]
+  check_class "taxonomy: structural refusal at int"
+    [ ("v", Ir_types.Int) ]
     malformed_shape 12;
-  check_class "taxonomy: structural refusal at str" [ ("v", Ir_types.Str) ]
+  check_class "taxonomy: structural refusal at str"
+    [ ("v", Ir_types.Str) ]
     malformed_shape 13;
   check_class "taxonomy: structural refusal at record that rejects"
-    [ ("v", Ir_types.Record [ ("s", Ir_types.Str); ("e", Ir_types.Int); ("c", Ir_types.List (Ir_types.Tuple [])) ]) ]
+    [
+      ( "v",
+        Ir_types.Record
+          [
+            ("s", Ir_types.Str);
+            ("e", Ir_types.Int);
+            ("c", Ir_types.List (Ir_types.Tuple []));
+          ] );
+    ]
     malformed_shape 13;
   check_class "taxonomy: structural refusal at record that accepts"
-    [ ("v", Ir_types.Record [ ("s", Ir_types.Int); ("e", Ir_types.Int); ("c", Ir_types.List (Ir_types.Tuple [])) ]) ]
+    [
+      ( "v",
+        Ir_types.Record
+          [
+            ("s", Ir_types.Int);
+            ("e", Ir_types.Int);
+            ("c", Ir_types.List (Ir_types.Tuple []));
+          ] );
+    ]
     malformed_shape 0
 
 let test_legal_record_accepted () =
@@ -73,8 +93,7 @@ let check_cli_refusal label ?expected_class args =
   let capture = run_cli args in
   Alcotest.(check bool) (label ^ ": exits 2") true (capture.Proc.status = Some 2);
   Alcotest.(check bool)
-    (label ^ ": stage decode")
-    true
+    (label ^ ": stage decode") true
     (Evaluator_cases.stage_named "decode" capture.Proc.output);
   match expected_class with
   | Some klass ->
@@ -85,8 +104,7 @@ let check_cli_refusal label ?expected_class args =
            (Printf.sprintf "class %d" klass))
   | None ->
       Alcotest.(check bool)
-        (label ^ ": class-free")
-        false
+        (label ^ ": class-free") false
         (Corpus_support.contains_sub capture.Proc.output "class")
 
 let plain_trace value =
@@ -100,13 +118,17 @@ let plain_args =
   [ "--main=Plain"; "--invariant=nonNegative"; "--invariant=logLengthMatches" ]
 
 let test_cli_non_canonical_int () =
-  let trace = Filename.concat (Evaluator_cases.temp_dir ()) "noncanonical.itf.json" in
+  let trace =
+    Filename.concat (Evaluator_cases.temp_dir ()) "noncanonical.itf.json"
+  in
   write_file trace (plain_trace "{\"#bigint\":\"007\"}");
   check_cli_refusal "cli: non-canonical integer text at int" ~expected_class:12
     ([ plain_spec (); trace ] @ plain_args)
 
 let test_cli_structural_int () =
-  let trace = Filename.concat (Evaluator_cases.temp_dir ()) "structural.itf.json" in
+  let trace =
+    Filename.concat (Evaluator_cases.temp_dir ()) "structural.itf.json"
+  in
   write_file trace (plain_trace malformed_shape);
   check_cli_refusal "cli: structural refusal at int" ~expected_class:12
     ([ plain_spec (); trace ] @ plain_args)
@@ -116,7 +138,7 @@ let test_cli_record_accepts () =
   let spec = Filename.concat directory "rec-accepts.qnt" in
   write_file spec
     ("module RecAccept {\n  var r: { s: int, e: int, c: List[()] }\n\n"
-    ^ "  val ok = r.e >= 0\n}\n");
+   ^ "  val ok = r.e >= 0\n}\n");
   let trace = Filename.concat directory "rec-accepts.itf.json" in
   write_file trace
     (Printf.sprintf
@@ -133,8 +155,7 @@ let check_cli_refusal_at label ~expected_class ~path args =
   let capture = run_cli args in
   Alcotest.(check bool) (label ^ ": exits 2") true (capture.Proc.status = Some 2);
   Alcotest.(check bool)
-    (label ^ ": stage decode")
-    true
+    (label ^ ": stage decode") true
     (Evaluator_cases.stage_named "decode" capture.Proc.output);
   Alcotest.(check bool)
     (Printf.sprintf "%s: class %d" label expected_class)
@@ -157,19 +178,23 @@ let list_trace value =
 
 let test_cli_nested_non_canonical_int () =
   let trace =
-    Filename.concat (Evaluator_cases.temp_dir ()) "listint-noncanonical.itf.json"
+    Filename.concat
+      (Evaluator_cases.temp_dir ())
+      "listint-noncanonical.itf.json"
   in
   write_file trace (list_trace "[{\"#bigint\":\"007\"}]");
-  check_cli_refusal_at "cli: nested non-canonical integer text" ~expected_class:12
-    ~path:"states/0/l/0" ([ list_int_spec (); trace ] @ list_args)
+  check_cli_refusal_at "cli: nested non-canonical integer text"
+    ~expected_class:12 ~path:"states/0/l/0"
+    ([ list_int_spec (); trace ] @ list_args)
 
 let test_cli_nested_structural_int () =
   let trace =
     Filename.concat (Evaluator_cases.temp_dir ()) "listint-structural.itf.json"
   in
   write_file trace (list_trace ("[" ^ malformed_shape ^ "]"));
-  check_cli_refusal_at "cli: nested structural refusal at int" ~expected_class:12
-    ~path:"states/0/l/0" ([ list_int_spec (); trace ] @ list_args)
+  check_cli_refusal_at "cli: nested structural refusal at int"
+    ~expected_class:12 ~path:"states/0/l/0"
+    ([ list_int_spec (); trace ] @ list_args)
 
 let test_cli_nested_null_shape () =
   let trace =
@@ -197,8 +222,7 @@ let suite =
       test_non_canonical_int_text;
     Alcotest.test_case "structural refusal rows" `Quick
       test_structural_refusal_rows;
-    Alcotest.test_case "legal record accepted" `Quick
-      test_legal_record_accepted;
+    Alcotest.test_case "legal record accepted" `Quick test_legal_record_accepted;
     Alcotest.test_case "CLI non-canonical int text" `Quick
       test_cli_non_canonical_int;
     Alcotest.test_case "CLI structural refusal at int" `Quick

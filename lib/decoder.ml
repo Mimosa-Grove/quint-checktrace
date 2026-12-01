@@ -600,6 +600,7 @@ let rec check_type ~descent ~ty ~path value =
 
 module Lib = struct
   let path (node : Itf.Json_ast.t) = Itf.Json_ast.path_to_string node.path
+
   let has_suffix text suffix =
     let n = String.length suffix in
     String.length text >= n
@@ -671,7 +672,8 @@ module Lib = struct
                            value =
                              {
                                member.value with
-                               node = Itf.Json_ast.Array (List.map transform items);
+                               node =
+                                 Itf.Json_ast.Array (List.map transform items);
                              };
                          }
                      | _ -> member
@@ -737,11 +739,12 @@ module Lib = struct
         && List.for_all2 accepts_json slots items
     | Ir_types.Tuple [], Json_ast.Object [ ("tag", Json_ast.String "UNIT") ] ->
         true
-    | Ir_types.Map (key, item), Json_ast.Object [ ("#map", Json_ast.Array entries) ]
-      ->
+    | ( Ir_types.Map (key, item),
+        Json_ast.Object [ ("#map", Json_ast.Array entries) ] ) ->
         List.for_all
           (function
-            | Json_ast.Array [ k; v ] -> accepts_json key k && accepts_json item v
+            | Json_ast.Array [ k; v ] ->
+                accepts_json key k && accepts_json item v
             | _ -> false)
           entries
     | Ir_types.Record fields, Json_ast.Object members ->
@@ -754,7 +757,8 @@ module Lib = struct
                | Some field -> accepts_json field_ty field
                | None -> false)
              fields
-    | Ir_types.Variant variants, Json_ast.Object [ ("tag", Json_ast.String tag); ("value", payload) ]
+    | ( Ir_types.Variant variants,
+        Json_ast.Object [ ("tag", Json_ast.String tag); ("value", payload) ] )
       -> (
         match List.assoc_opt tag variants with
         | Some payload_ty -> accepts_json payload_ty payload
@@ -931,127 +935,135 @@ module Lib = struct
         in
         Refuse (klass, detail, Some parent, r.offset)
     | None ->
-    let klass, detail, refusal_path =
-      match r.kind with
-      | Itf.Reader.Json_syntax -> (1, "not JSON", Some path)
-      | Itf.Reader.Invalid_utf8 -> (14, "invalid UTF-8", Some path)
-      | Itf.Reader.Duplicate_member ->
-          let name = match r.text with Some name -> name | None -> "" in
-          ( 2,
-            Printf.sprintf "duplicate member name %s at %s" name path,
-            Some path )
-      | Itf.Reader.Trace_shape ->
-          let detail =
-            if path = "vars" then "vars must be an array"
-            else if path = "states" then "states must be an array"
-            else if path = "#meta" then "top-level #meta must be an object"
-            else if String.length path > 5 && String.sub path 0 5 = "vars/" then
-              Printf.sprintf "vars element %s at %s is not a string"
-                (String.sub path 5 (String.length path - 5))
-                path
-            else if path = "" then "top level is not an object"
-            else Printf.sprintf "trace shape at %s" path
-          in
-          (2, detail, Some path)
-      | Itf.Reader.State_shape ->
-          (4, Printf.sprintf "state at %s is not an object" path, Some path)
-      | Itf.Reader.Vars_name ->
-          if path = "vars" then (15, "vars is empty", Some path)
-          else
-            ( 15,
-              Printf.sprintf "vars contains an empty name at %s" path,
-              Some path )
-      | Itf.Reader.State_meta ->
-          let base =
-            match value_root path with Some base -> base | None -> path
-          in
-          let detail =
-            if has_suffix path "index" then
-              Printf.sprintf "#meta.index at %s is not an integer" base
-            else Printf.sprintf "#meta at %s is not an object" base
-          in
-          (6, detail, Some base)
-      | Itf.Reader.Loop_shape ->
-          (7, "loop must be an integer in the state range", Some "loop")
-      | Itf.Reader.Params_shape -> (8, "params must be an array", Some "params")
-      | Itf.Reader.Param_element ->
-          ( 8,
-            Printf.sprintf "params element at %s is not a string" path,
-            Some path )
-      | Itf.Reader.Hash_unknown ->
-          ( 9,
-            Printf.sprintf "unknown # constructor %s at %s"
-              (hash_key_at root path) path,
-            Some path )
-      | Itf.Reader.Hash_multiple ->
-          ( 9,
-            Printf.sprintf "more than one # key at %s: %s" path
-              (String.concat ", " (hash_keys_at root path)),
-            Some path )
-      | Itf.Reader.Hash_beside_member ->
-          ( 9,
-            Printf.sprintf
-              "the # constructor %s at %s appears beside other object members"
-              (hash_key_at root path) path,
-            Some path )
-      | Itf.Reader.Record_hash_field ->
-          ( 9,
-            Printf.sprintf "a record field name starts with # at %s: %s" path
-              (hash_key_at root path),
-            Some path )
-      | Itf.Reader.Ambiguous_record_shape ->
-          (* Class 13 is the class this checker reports for a record-shaped
+        let klass, detail, refusal_path =
+          match r.kind with
+          | Itf.Reader.Json_syntax -> (1, "not JSON", Some path)
+          | Itf.Reader.Invalid_utf8 -> (14, "invalid UTF-8", Some path)
+          | Itf.Reader.Duplicate_member ->
+              let name = match r.text with Some name -> name | None -> "" in
+              ( 2,
+                Printf.sprintf "duplicate member name %s at %s" name path,
+                Some path )
+          | Itf.Reader.Trace_shape ->
+              let detail =
+                if path = "vars" then "vars must be an array"
+                else if path = "states" then "states must be an array"
+                else if path = "#meta" then "top-level #meta must be an object"
+                else if String.length path > 5 && String.sub path 0 5 = "vars/"
+                then
+                  Printf.sprintf "vars element %s at %s is not a string"
+                    (String.sub path 5 (String.length path - 5))
+                    path
+                else if path = "" then "top level is not an object"
+                else Printf.sprintf "trace shape at %s" path
+              in
+              (2, detail, Some path)
+          | Itf.Reader.State_shape ->
+              (4, Printf.sprintf "state at %s is not an object" path, Some path)
+          | Itf.Reader.Vars_name ->
+              if path = "vars" then (15, "vars is empty", Some path)
+              else
+                ( 15,
+                  Printf.sprintf "vars contains an empty name at %s" path,
+                  Some path )
+          | Itf.Reader.State_meta ->
+              let base =
+                match value_root path with Some base -> base | None -> path
+              in
+              let detail =
+                if has_suffix path "index" then
+                  Printf.sprintf "#meta.index at %s is not an integer" base
+                else Printf.sprintf "#meta at %s is not an object" base
+              in
+              (6, detail, Some base)
+          | Itf.Reader.Loop_shape ->
+              (7, "loop must be an integer in the state range", Some "loop")
+          | Itf.Reader.Params_shape ->
+              (8, "params must be an array", Some "params")
+          | Itf.Reader.Param_element ->
+              ( 8,
+                Printf.sprintf "params element at %s is not a string" path,
+                Some path )
+          | Itf.Reader.Hash_unknown ->
+              ( 9,
+                Printf.sprintf "unknown # constructor %s at %s"
+                  (hash_key_at root path) path,
+                Some path )
+          | Itf.Reader.Hash_multiple ->
+              ( 9,
+                Printf.sprintf "more than one # key at %s: %s" path
+                  (String.concat ", " (hash_keys_at root path)),
+                Some path )
+          | Itf.Reader.Hash_beside_member ->
+              ( 9,
+                Printf.sprintf
+                  "the # constructor %s at %s appears beside other object \
+                   members"
+                  (hash_key_at root path) path,
+                Some path )
+          | Itf.Reader.Record_hash_field ->
+              ( 9,
+                Printf.sprintf "a record field name starts with # at %s: %s"
+                  path (hash_key_at root path),
+                Some path )
+          | Itf.Reader.Ambiguous_record_shape ->
+              (* Class 13 is the class this checker reports for a record-shaped
              value at a position whose declared type rejects it. *)
-          (13, Printf.sprintf "ambiguous record shape at %s" path, Some path)
-      | Itf.Reader.Bare_number ->
-          (10, Printf.sprintf "bare JSON number at %s" path, Some path)
-      | Itf.Reader.Set_shape ->
-          (10, Printf.sprintf "#set at %s is not an array" path, Some path)
-      | Itf.Reader.Tuple_shape ->
-          (10, Printf.sprintf "#tup at %s is not an array" path, Some path)
-      | Itf.Reader.Map_shape ->
-          (10, Printf.sprintf "#map at %s is not an array" path, Some path)
-      | Itf.Reader.Unserializable_shape ->
-          (11, Printf.sprintf "#unserializable value at %s" path, Some path)
-      | Itf.Reader.Null_value -> (
-          match shape_base path with
-          | Some base when inside_shape root path ->
+              (13, Printf.sprintf "ambiguous record shape at %s" path, Some path)
+          | Itf.Reader.Bare_number ->
+              (10, Printf.sprintf "bare JSON number at %s" path, Some path)
+          | Itf.Reader.Set_shape ->
+              (10, Printf.sprintf "#set at %s is not an array" path, Some path)
+          | Itf.Reader.Tuple_shape ->
+              (10, Printf.sprintf "#tup at %s is not an array" path, Some path)
+          | Itf.Reader.Map_shape ->
+              (10, Printf.sprintf "#map at %s is not an array" path, Some path)
+          | Itf.Reader.Unserializable_shape ->
+              (11, Printf.sprintf "#unserializable value at %s" path, Some path)
+          | Itf.Reader.Null_value -> (
+              match shape_base path with
+              | Some base when inside_shape root path ->
+                  let klass =
+                    match type_at root decls base with
+                    | Some Ir_types.Int -> 12
+                    | _ -> 13
+                  in
+                  ( klass,
+                    Printf.sprintf "null value inside the integer shape at %s"
+                      base,
+                    Some base )
+              | _ -> (13, Printf.sprintf "null value at %s" path, Some path))
+          | Itf.Reader.Non_decimal_integer_text ->
+              ( 10,
+                Printf.sprintf "#bigint at %s is not a decimal string" path,
+                Some path )
+          | Itf.Reader.Non_canonical_integer_text ->
               let klass =
-                match type_at root decls base with
+                match type_at root decls path with
                 | Some Ir_types.Int -> 12
                 | _ -> 13
               in
               ( klass,
-                Printf.sprintf "null value inside the integer shape at %s" base,
+                Printf.sprintf "non-canonical integer text at %s" path,
+                Some path )
+          | Itf.Reader.Structural_bigint_shape ->
+              let base =
+                match shape_base path with Some base -> base | None -> path
+              in
+              let klass =
+                match type_at root decls base with
+                | Some Ir_types.Int -> 12
+                | Some ty -> (
+                    match node_at root (split base) with
+                    | Some node when accepts_json ty node -> 0
+                    | _ -> 13)
+                | None -> 13
+              in
+              ( klass,
+                Printf.sprintf "integer shape at %s has a malformed member" base,
                 Some base )
-          | _ -> (13, Printf.sprintf "null value at %s" path, Some path))
-      | Itf.Reader.Non_decimal_integer_text ->
-          (10, Printf.sprintf "#bigint at %s is not a decimal string" path, Some path)
-      | Itf.Reader.Non_canonical_integer_text ->
-          let klass =
-            match type_at root decls path with
-            | Some Ir_types.Int -> 12
-            | _ -> 13
-          in
-          (klass, Printf.sprintf "non-canonical integer text at %s" path, Some path)
-      | Itf.Reader.Structural_bigint_shape ->
-          let base =
-            match shape_base path with Some base -> base | None -> path
-          in
-          let klass =
-            match type_at root decls base with
-            | Some Ir_types.Int -> 12
-            | Some ty -> (
-                match node_at root (split base) with
-                | Some node when accepts_json ty node -> 0
-                | _ -> 13)
-            | None -> 13
-          in
-          ( klass,
-            Printf.sprintf "integer shape at %s has a malformed member" base,
-            Some base )
-    in
-    Refuse (klass, detail, refusal_path, r.offset)
+        in
+        Refuse (klass, detail, refusal_path, r.offset)
 end
 
 (* One node entered once, for the deadline accounting the structural pass
@@ -1122,11 +1134,17 @@ let caught_refusal (klass, detail, path, offset) =
     match path with
     | Some path when not (contains_text detail path) ->
         Printf.sprintf " at %s%s" path
-          (match offset with Some offset -> Printf.sprintf " (byte %d)" offset | None -> "")
+          (match offset with
+          | Some offset -> Printf.sprintf " (byte %d)" offset
+          | None -> "")
     | Some _ -> (
-        match offset with Some offset -> Printf.sprintf " (byte %d)" offset | None -> "")
+        match offset with
+        | Some offset -> Printf.sprintf " (byte %d)" offset
+        | None -> "")
     | None -> (
-        match offset with Some offset -> Printf.sprintf " (byte %d)" offset | None -> "")
+        match offset with
+        | Some offset -> Printf.sprintf " (byte %d)" offset
+        | None -> "")
   in
   let message =
     if klass = 0 then Printf.sprintf "decode: %s%s" detail suffix
@@ -1174,8 +1192,8 @@ let dedupe names =
    policy checks: the empty-state rule, the loop range, the non-empty params
    rule, the ordinal clauses and the strict-source rule. *)
 
-(** Parse [raw] and apply every check that needs no declaration type.
-    Returns the parsed trace, or [Error] with the first refusal. *)
+(** Parse [raw] and apply every check that needs no declaration type. Returns
+    the parsed trace, or [Error] with the first refusal. *)
 let preparse_at ?spec_path ?(strict_source = false) ?deadline_at (raw : string)
     : (parsed, refusal) result =
   let sha256 = Sha256.hex raw in
@@ -1315,8 +1333,7 @@ let preparse_at ?spec_path ?(strict_source = false) ?deadline_at (raw : string)
                  trace.Itf.Reader.states)
           in
           let unknown_top_level_fields =
-            List.sort_uniq String.compare
-              (List.map fst trace.Itf.Reader.extras)
+            List.sort_uniq String.compare (List.map fst trace.Itf.Reader.extras)
           in
           Ok
             {
@@ -1403,9 +1420,9 @@ let decode_typed_at ?deadline_at ?(now = Unix.gettimeofday)
     let lib_trace =
       match parsed.cache with
       | Some (cached_names, trace) when cached_names = declared_names -> trace
-      | _ ->
+      | _ -> (
           let root = Lib.value_tree ~names:declared_names parsed.lib_root in
-          (match Itf.Reader.decode_trace root with
+          match Itf.Reader.decode_trace root with
           | Ok trace -> trace
           | Error refusal ->
               raise (Lib.refusal refusal ~root:(Lib.to_json root) ~decls))
@@ -1500,8 +1517,9 @@ let decode_typed ?deadline ?duplicates ~decls parsed =
 (** [decode_structural_at] taking a remaining duration in seconds rather than an
     absolute deadline. *)
 let decode_structural ?deadline ?decls ~names parsed =
-  decode_structural_at ?deadline_at:(absolute_deadline deadline) ?decls ~names
-    parsed
+  decode_structural_at
+    ?deadline_at:(absolute_deadline deadline)
+    ?decls ~names parsed
 
 (** Run the structural, value and typed phases in order over [raw] and return
     the trace, or the first refusal. The value walk takes the declared names,
