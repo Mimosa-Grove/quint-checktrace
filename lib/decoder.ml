@@ -724,13 +724,35 @@ module Lib = struct
         | None -> false)
     | _ -> false
 
+  (* The node a logical path names. The library's paths index inside a
+     #-constructor without naming it, so a segment that matches no member of a
+     single-member wrapper object indexes the wrapper's array: a set or tuple
+     element by position, and a map entry by position followed by the entry
+     side ("0" the key, "1" the value). *)
   let rec node_at (json : Json_ast.t) segments =
     match (segments, json) with
     | [], json -> Some json
     | segment :: rest, Json_ast.Object members -> (
         match List.assoc_opt segment members with
         | Some value -> node_at value rest
-        | None -> None)
+        | None -> (
+            match members with
+            | [ ("#set", Json_ast.Array items) ]
+            | [ ("#tup", Json_ast.Array items) ] -> (
+                match int_of_string_opt segment with
+                | Some index when index >= 0 && index < List.length items ->
+                    node_at (List.nth items index) rest
+                | _ -> None)
+            | [ ("#map", Json_ast.Array entries) ] -> (
+                match (int_of_string_opt segment, rest) with
+                | Some index, side :: more
+                  when index >= 0 && index < List.length entries -> (
+                    match (List.nth entries index, side) with
+                    | Json_ast.Array [ key; _ ], "0" -> node_at key more
+                    | Json_ast.Array [ _; value ], "1" -> node_at value more
+                    | _ -> None)
+                | _ -> None)
+            | _ -> None))
     | segment :: rest, Json_ast.Array items -> (
         match int_of_string_opt segment with
         | Some index when index >= 0 && index < List.length items ->

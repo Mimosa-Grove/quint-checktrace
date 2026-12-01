@@ -273,6 +273,32 @@ let probe_rows =
       [ ("v", Ir_types.Record [ ("tag", Ir_types.Str) ]) ],
       trace "{\"tag\":\"UNIT\"}",
       Refuse (16, [ "collision" ]) );
+    ( "probe f01 malformed shape at a set element",
+      [ ("v", Ir_types.Set (Ir_types.Record sec_unit)) ],
+      trace (Printf.sprintf "{\"#set\":[%s]}" malformed_shape),
+      Accept );
+    ( "probe f02 malformed shape at a tuple slot",
+      [ ("v", Ir_types.Tuple [ Ir_types.Record sec_unit ]) ],
+      trace (Printf.sprintf "{\"#tup\":[%s]}" malformed_shape),
+      Accept );
+    ( "probe f03 malformed shape at a map key",
+      [ ("v", Ir_types.Map (Ir_types.Record sec_unit, Ir_types.Int)) ],
+      trace
+        (Printf.sprintf "{\"#map\":[[%s,{\"#bigint\":\"1\"}]]}" malformed_shape),
+      Accept );
+    ( "probe f08 one-key tag at a set element record",
+      [ ("v", Ir_types.Set (Ir_types.Record [ ("tag", Ir_types.Str) ])) ],
+      trace "{\"#set\":[{\"tag\":\"hello\"}]}",
+      Accept );
+    ( "probe f04 malformed shape at a set element of int",
+      [ ("v", Ir_types.Set Ir_types.Int) ],
+      trace (Printf.sprintf "{\"#set\":[%s]}" malformed_shape),
+      Refuse (12, [ "malformed member" ]) );
+    ( "probe f06 null inside the shape at a set element of int",
+      [ ("v", Ir_types.Set Ir_types.Int) ],
+      trace
+        "{\"#set\":[{\"s\":null,\"e\":{\"#bigint\":\"0\"},\"c\":[{\"#tup\":[]}]}]}",
+      Refuse (12, [ "null value inside the integer shape" ]) );
     ( "probe c12 non-string tag at a str position",
       [ ("v", Ir_types.Str) ],
       trace "{\"tag\":true,\"value\":true}",
