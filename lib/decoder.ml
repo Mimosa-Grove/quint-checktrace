@@ -1182,7 +1182,7 @@ let rec walk_value ~descent ~path json =
 (* A conservative upper bound on the library's per-node decode cost. The
    library decodes a value at roughly half a microsecond per node on the
    reference machine; the projection allows twice that, so it refuses only a
-   value that clearly cannot finish inside the remaining deadline. The
+   value that cannot finish inside the remaining deadline. The
    projection runs before the unbudgeted library call, which is what bounds
    the value decode by construction. *)
 let decode_seconds_per_node = 1.0e-6
