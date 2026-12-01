@@ -4,13 +4,13 @@
 
 The 0.2.1 release routes the ITF decoder through the published
 [itf-ocaml](https://github.com/Mimosa-Grove/itf-ocaml) 0.1.0 library. The
-decoder keeps its refusal classes, stages, JSON paths and byte offsets. The
-library parses the trace and decodes the values. The checker keeps its own
-type-directed pass over the decoded values. Every verdict is unchanged. The
-corpus gate reports the same counts on the 0.2.0 baseline and on this release.
-The counts are 67 entries, 75 runnable rows, 85 triples, 85 agreeing, 27
-exclusions and 8 hand-verified fixtures. The fixture expectations carry the
-same refusal-class distribution on both trees.
+library parses the trace and validates the value structure. The checker keeps
+its own type-directed pass over the anchor JSON. The decoder keeps its refusal
+class table, stages, JSON paths and byte offsets. No verdict in the corpus gate
+changes. The corpus gate reports the same counts on the 0.2.0 baseline and on
+this release. The counts are 67 entries, 75 runnable rows, 85 triples, 85
+agreeing, 27 exclusions and 8 hand-verified fixtures. The fixture expectations
+carry the same refusal-class distribution on both trees.
 
 Changes in this release:
 
@@ -19,14 +19,18 @@ Changes in this release:
   the published repository at the pinned commit.
 - The value encoder renders through the `itf-ocaml` writer. The evaluator
   request and the report carry the writer's canonical bytes.
-- The CLI resolves the declared types for each position before the structural
-  walk. A decode refusal reports the same class and path from the library API
-  and from the shipped binary.
-- A trace whose integer shape carries a malformed member is refused at class
-  12 or 13. The class follows the declared type at the position.
+- The declared type governs at every typed position. A one-key `tag` object at
+  a non-variant position reads as a record. An integer shape at a record
+  position whose fields accept the value decodes as a record.
+- An integer text with a leading zero, a `-0` or a `00` at an `int` position is
+  refused at class 12. The library's canonical-text rule governs that position.
+- `loop` and `#meta.index` accept a bare JSON integer lexeme only. A number
+  written with an exponent is refused at class 7 and class 6.
+- A trace with a malformed `loop` and a malformed state `#meta` reports the
+  `#meta` refusal at class 6. The library checks the state `#meta` first.
 
-The 0.2.0 line's behaviour is unchanged. The version boundary marks the new
-dependency, not a change in verdicts.
+The corpus verdicts on the 0.2.0 line are unchanged. The version boundary marks
+the new dependency and the integer-text rule.
 
 ## 0.2.0
 
