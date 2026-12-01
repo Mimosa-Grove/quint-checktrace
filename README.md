@@ -303,7 +303,7 @@ fixture corpus in a scratch copy and diffs it against the committed
 tree. It parses every fixture specification with Quint 0.34.0, and
 runs the test suite and the seed-controlled property runner. It prints
 `RESULT: pass` or `RESULT: fail` and exits non-zero on failure. The
-suite runs 116 tests, in four gate layers: the build, the fixture
+suite runs 117 tests, in four gate layers: the build, the fixture
 regeneration, the specification parse and the test runner.
 
 The formatting and lint gates are ocamlformat 0.29.0 and Zanuda 2.0.0:

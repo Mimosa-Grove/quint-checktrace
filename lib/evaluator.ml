@@ -227,56 +227,113 @@ let canonical_integer text =
   let digits = String.sub text !index (length - !index) in
   if digits = "0" then "0" else if negative then "-" ^ digits else digits
 
-(** The library value behind a decoded value. Every value here comes from the
-    library reader or from the typed pass over a library-validated value, so it
-    is inside the library's contract; a conversion failure is a programming
-    error. *)
-let library_value (value : Itf_value.t) : Itf.Value.t =
+(** The library value behind a decoded value, or [None] when the library's value
+    model cannot hold the form. The model refuses a record field set that the
+    library's own reader branch claims (a one-key tag set, or an s/e/c set in
+    non-shape order), while the declared-type pass accepts that record. A
+    conversion failure is reported here, never raised. *)
+let library_value (value : Itf_value.t) : Itf.Value.t option =
   let open Itf.Value in
-  let accepted = function
-    | Ok value -> value
-    | Error error ->
-        invalid_arg
-          (Printf.sprintf "value outside the library contract: %s"
-             (kind_name error.kind))
-  in
+  let accepted = function Ok value -> Some value | Error _ -> None in
   let rec convert = function
-    | Itf_value.Bool value -> bool value
+    | Itf_value.Bool value -> Some (bool value)
     | Itf_value.Str text -> accepted (string text)
     | Itf_value.Int text -> accepted (bigint_of_text (canonical_integer text))
-    | Itf_value.List items -> list (List.map convert items)
-    | Itf_value.Tuple items -> tuple (List.map convert items)
-    | Itf_value.Set items -> set (List.map convert items)
+    | Itf_value.List items -> Option.map list (convert_list items)
+    | Itf_value.Tuple items -> Option.map tuple (convert_list items)
+    | Itf_value.Set items -> Option.map set (convert_list items)
     | Itf_value.Map entries ->
-        accepted
-          (map
-             (List.map
-                (fun (key, value) -> [ convert key; convert value ])
-                entries))
+        Option.map
+          (fun entries -> accepted (map entries))
+          (convert_pairs entries)
+        |> Option.join
     | Itf_value.Record fields ->
-        accepted
-          (record
-             (List.map (fun (name, value) -> (name, convert value)) fields))
-    | Itf_value.Variant (tag, payload) -> variant tag (convert payload)
-    | Itf_value.Unit -> unit
+        Option.map
+          (fun fields -> accepted (record fields))
+          (convert_fields fields)
+        |> Option.join
+    | Itf_value.Variant (tag, payload) ->
+        Option.map (fun payload -> variant tag payload) (convert payload)
+    | Itf_value.Unit -> Some unit
+  and convert_list items =
+    let rec loop acc = function
+      | [] -> Some (List.rev acc)
+      | item :: rest -> (
+          match convert item with
+          | Some value -> loop (value :: acc) rest
+          | None -> None)
+    in
+    loop [] items
+  and convert_pairs entries =
+    let rec loop acc = function
+      | [] -> Some (List.rev acc)
+      | (key, value) :: rest -> (
+          match (convert key, convert value) with
+          | Some key, Some value -> loop ([ key; value ] :: acc) rest
+          | _ -> None)
+    in
+    loop [] entries
+  and convert_fields fields =
+    let rec loop acc = function
+      | [] -> Some (List.rev acc)
+      | (name, value) :: rest -> (
+          match convert value with
+          | Some value -> loop ((name, value) :: acc) rest
+          | None -> None)
+    in
+    loop [] fields
   in
   convert value
 
+(** The value rendered in the interface grammar, for a value the library's value
+    model cannot hold. The declared type accepted the value, so the evaluator
+    request carries it in the form the reader accepted; integers are rendered in
+    canonical text, as the library writer renders them. *)
+let rec rendered_json = function
+  | Itf_value.Bool value -> Json_ast.Bool value
+  | Itf_value.Str text -> Json_ast.String text
+  | Itf_value.Int text ->
+      Json_ast.Object [ ("#bigint", Json_ast.String (canonical_integer text)) ]
+  | Itf_value.List items -> Json_ast.Array (List.map rendered_json items)
+  | Itf_value.Tuple items ->
+      Json_ast.Object
+        [ ("#tup", Json_ast.Array (List.map rendered_json items)) ]
+  | Itf_value.Set items ->
+      Json_ast.Object
+        [ ("#set", Json_ast.Array (List.map rendered_json items)) ]
+  | Itf_value.Map entries ->
+      Json_ast.Object
+        [
+          ( "#map",
+            Json_ast.Array
+              (List.map
+                 (fun (key, value) ->
+                   Json_ast.Array [ rendered_json key; rendered_json value ])
+                 entries) );
+        ]
+  | Itf_value.Record fields ->
+      Json_ast.Object
+        (List.map (fun (name, value) -> (name, rendered_json value)) fields)
+  | Itf_value.Variant (tag, payload) ->
+      Json_ast.Object
+        [ ("tag", Json_ast.String tag); ("value", rendered_json payload) ]
+  | Itf_value.Unit -> Json_ast.Object [ ("tag", Json_ast.String "UNIT") ]
+
 (** Encode a decoded value through the library writer, so the evaluator request
-    and the report carry the writer's canonical bytes. *)
+    and the report carry the writer's canonical bytes. A value the library's
+    value model refuses is rendered in the interface grammar instead. *)
 let encode_value value =
-  let bytes =
-    match Itf.Writer.write_value (library_value value) with
-    | Ok bytes -> bytes
-    | Error error ->
-        invalid_arg
-          (Printf.sprintf "value outside the library contract: %s"
-             (Itf.Value.kind_name error.kind))
-  in
-  match Json_parse.parse bytes with
-  | Ok json -> json
-  | Error error ->
-      invalid_arg (Printf.sprintf "writer bytes are not JSON: %s" error.message)
+  match library_value value with
+  | Some library_value -> (
+      match Itf.Writer.write_value library_value with
+      | Ok bytes -> (
+          match Json_parse.parse bytes with
+          | Ok json -> json
+          | Error error ->
+              invalid_arg
+                (Printf.sprintf "writer bytes are not JSON: %s" error.message))
+      | Error _ -> rendered_json value)
+  | None -> rendered_json value
 
 (** Build the state object of a request: each declared field carries its encoded
     value, or an empty object when the state does not hold it, all under a

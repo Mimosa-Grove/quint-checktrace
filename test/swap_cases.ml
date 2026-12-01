@@ -151,6 +151,33 @@ let test_cli_record_accepts () =
   check_cli_accepts "cli: structural refusal class-free at an accepting record"
     [ spec; trace; "--main=RecAccept"; "--invariant=ok" ]
 
+(* The library's value model refuses the record field sets its own reader
+   branch claims. The declared type accepted the value, so the request must
+   still carry it: the encoder renders those rows itself. Both forms reach the
+   evaluator and return a verdict, never a fatal exception. *)
+let test_cli_library_refused_record_forms () =
+  let directory = Evaluator_cases.temp_dir () in
+  let spec = Filename.concat directory "tag-rec.qnt" in
+  write_file spec
+    ("module TagRec {\n  var r: { tag: str }\n\n"
+   ^ "  val ok = r.tag == \"hello\"\n}\n");
+  let trace = Filename.concat directory "tag-rec.itf.json" in
+  write_file trace
+    "{\"vars\":[\"r\"],\"states\":[{\"#meta\":{\"index\":0},\"r\":{\"tag\":\"hello\"}}]}";
+  check_cli_accepts "cli: one-key tag record reaches the evaluator"
+    [ spec; trace; "--main=TagRec"; "--invariant=ok" ];
+  let spec = Filename.concat directory "sec-two.qnt" in
+  write_file spec
+    ("module SecTwo {\n  var r: { e: int, s: int, c: List[()] }\n\n"
+   ^ "  val ok = r.s == 1\n}\n");
+  let trace = Filename.concat directory "sec-two.itf.json" in
+  write_file trace
+    ("{\"vars\":[\"r\"],\"states\":[{\"#meta\":{\"index\":0},"
+   ^ "\"r\":{\"e\":{\"#bigint\":\"0\"},\"s\":{\"#bigint\":\"1\"},"
+   ^ "\"c\":[{\"#tup\":[]}]}}]}");
+  check_cli_accepts "cli: non-shape-order integer record reaches the evaluator"
+    [ spec; trace; "--main=SecTwo"; "--invariant=ok" ]
+
 let check_cli_refusal_at label ~expected_class ~path args =
   let capture = run_cli args in
   Alcotest.(check bool) (label ^ ": exits 2") true (capture.Proc.status = Some 2);
@@ -299,6 +326,26 @@ let probe_rows =
       trace
         "{\"#set\":[{\"s\":null,\"e\":{\"#bigint\":\"0\"},\"c\":[{\"#tup\":[]}]}]}",
       Refuse (12, [ "null value inside the integer shape" ]) );
+    ( "probe e03 record field non-canonical int",
+      [ ("v", Ir_types.Record [ ("n", Ir_types.Int) ]) ],
+      trace "{\"n\":{\"#bigint\":\"007\"}}",
+      Refuse (12, [ "non-canonical integer text"; "states/0/v/n" ]) );
+    ( "probe e04 tuple slot non-canonical int",
+      [ ("v", Ir_types.Tuple [ Ir_types.Int; Ir_types.Str ]) ],
+      trace "{\"#tup\":[{\"#bigint\":\"007\"},\"x\"]}",
+      Refuse (12, [ "non-canonical integer text"; "states/0/v/0" ]) );
+    ( "probe e05 set element non-canonical int",
+      [ ("v", Ir_types.Set Ir_types.Int) ],
+      trace "{\"#set\":[{\"#bigint\":\"007\"}]}",
+      Refuse (12, [ "non-canonical integer text"; "states/0/v/0" ]) );
+    ( "probe e06 variant payload non-canonical int",
+      [ ("v", Ir_types.Variant [ ("A", Ir_types.Int) ]) ],
+      trace "{\"tag\":\"A\",\"value\":{\"#bigint\":\"007\"}}",
+      Refuse (12, [ "non-canonical integer text"; "states/0/v/value" ]) );
+    ( "probe e07 map value non-canonical int",
+      [ ("v", Ir_types.Map (Ir_types.Str, Ir_types.Int)) ],
+      trace "{\"#map\":[[\"k\",{\"#bigint\":\"007\"}]]}",
+      Refuse (12, [ "non-canonical integer text"; "states/0/v/0/1" ]) );
     ( "probe c12 non-string tag at a str position",
       [ ("v", Ir_types.Str) ],
       trace "{\"tag\":true,\"value\":true}",
@@ -391,6 +438,8 @@ let suite =
       test_cli_structural_int;
     Alcotest.test_case "CLI class-free record refusal" `Quick
       test_cli_record_accepts;
+    Alcotest.test_case "CLI library-refused record forms" `Quick
+      test_cli_library_refused_record_forms;
     Alcotest.test_case "CLI nested non-canonical int text" `Quick
       test_cli_nested_non_canonical_int;
     Alcotest.test_case "CLI nested structural refusal at int" `Quick

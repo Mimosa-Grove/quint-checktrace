@@ -18,7 +18,9 @@ Changes in this release:
   declares `itf-ocaml` {= "0.1.0"}. Both CI workflows install the library from
   the published repository at the pinned commit.
 - The value encoder renders through the `itf-ocaml` writer. The evaluator
-  request and the report carry the writer's canonical bytes.
+  request and the report carry the writer's canonical bytes. A record whose
+  field set the library's value model refuses, while the declared type accepts
+  it, carries the checker's own rendering instead.
 - The declared type governs at every typed position. A one-key `tag` object at
   a non-variant position reads as a record. An integer shape at a record
   position whose fields accept the value decodes as a record.
