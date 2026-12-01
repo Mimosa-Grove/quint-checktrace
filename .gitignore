@@ -5,3 +5,4 @@
 .corpus-cache/
 _build/
 _apalache-out/
+out/
