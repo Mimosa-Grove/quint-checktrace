@@ -5,6 +5,13 @@
 stages:
   - test
 
+# The pipeline runs on main pushes only: a release tag is a pointer to a
+# main commit whose pipeline has already run, so pushing the tag fires no
+# second pipeline (the owner's 2026-12-01 ruling).
+workflow:
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+
 variables:
   QUINT_VERSION: "0.34.0"
   QUINT_CORPUS_DIR: ".corpus"
@@ -206,16 +213,17 @@ spec-verify:
   parallel:
     matrix:
       - SHARD: ["0", "1", "2", "3"]
-  # Tiered (2026-11-18): the bounded verifies are the slowest gate in
-  # the pipeline (85 model-checking runs), so they do not run on every
-  # push. They run unconditionally on release tags, on nightly
-  # schedules and on demand; the push pipeline stays fast, and the
-  # recorded verdicts still reproduce at every point that matters -
-  # a release tag is exactly such a point. The nightly schedule is
+  # Tiered (2026-11-18, amended 2026-12-01): the bounded verifies are the
+  # slowest gate in the pipeline (85 model-checking runs), so they do not
+  # run on every push. They run unconditionally on the main pipeline - the
+  # pipeline the release tag points into - on nightly schedules and on
+  # demand; the release's bounded verifies run when the release's main
+  # commit lands, and no second pipeline fires for the tag (the owner's
+  # 2026-12-01 ruling: CI only on main). The nightly schedule is
   # created once in the GitLab UI (CI/CD - Schedules, nightly, main).
   rules:
     - if: '$CI_PIPELINE_SOURCE == "schedule"'
-    - if: '$CI_COMMIT_TAG'
+    - if: '$CI_COMMIT_BRANCH == "main"'
     - when: manual
       allow_failure: true
   script:
