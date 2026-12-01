@@ -1,8 +1,8 @@
-(* Integration cells for the type-blind library boundary: the narrowed class-10
-   position, class 12 on non-canonical standalone integer text, and the
-   structural-refusal rows of the exact three-key object. The CLI cells
-   exercise the same movements through the shipped binary. Licence:
-   AGPL-3.0-or-later; see README.md. *)
+(* Integration cells for the typed pass over the anchor JSON: the class-10
+   malformed-variant position, class 12 on non-canonical standalone integer
+   text, the record-position acceptances, and the probe table's ruled verdicts.
+   The CLI cells exercise the same movements through the shipped binary.
+   Licence: AGPL-3.0-or-later; see README.md. *)
 
 let trace value =
   Printf.sprintf
@@ -31,7 +31,7 @@ let check_accepted label decls value =
 let test_narrowed_variant_position () =
   check_class "taxonomy: malformed variant position"
     [ ("v", Ir_types.Str) ]
-    "{\"tag\":true,\"value\":true}" 13
+    "{\"tag\":true,\"value\":true}" 10
 
 let test_non_canonical_int_text () =
   check_class "taxonomy: non-canonical int text"
@@ -59,7 +59,7 @@ let test_structural_refusal_rows () =
           ] );
     ]
     malformed_shape 13;
-  check_class "taxonomy: structural refusal at record that accepts"
+  check_accepted "taxonomy: structural refusal at record that accepts"
     [
       ( "v",
         Ir_types.Record
@@ -69,7 +69,7 @@ let test_structural_refusal_rows () =
             ("c", Ir_types.List (Ir_types.Tuple []));
           ] );
     ]
-    malformed_shape 0
+    malformed_shape
 
 let test_legal_record_accepted () =
   check_accepted "taxonomy: legal record value"
@@ -133,6 +133,10 @@ let test_cli_structural_int () =
   check_cli_refusal "cli: structural refusal at int" ~expected_class:12
     ([ plain_spec (); trace ] @ plain_args)
 
+let check_cli_accepts label args =
+  let capture = run_cli args in
+  Alcotest.(check bool) (label ^ ": exits 0") true (capture.Proc.status = Some 0)
+
 let test_cli_record_accepts () =
   let directory = Evaluator_cases.temp_dir () in
   let spec = Filename.concat directory "rec-accepts.qnt" in
@@ -144,12 +148,8 @@ let test_cli_record_accepts () =
     (Printf.sprintf
        "{\"vars\":[\"r\"],\"states\":[{\"#meta\":{\"index\":0},\"r\":%s}]}"
        malformed_shape);
-  check_cli_refusal "cli: structural refusal class-free at an accepting record"
+  check_cli_accepts "cli: structural refusal class-free at an accepting record"
     [ spec; trace; "--main=RecAccept"; "--invariant=ok" ]
-
-let check_cli_accepts label args =
-  let capture = run_cli args in
-  Alcotest.(check bool) (label ^ ": exits 0") true (capture.Proc.status = Some 0)
 
 let check_cli_refusal_at label ~expected_class ~path args =
   let capture = run_cli args in
@@ -214,6 +214,142 @@ let test_cli_nested_accepted () =
   check_cli_accepts "cli: nested well-formed list accepted"
     ([ list_int_spec (); trace ] @ list_args)
 
+(* The probe table's ruled verdicts. The declared type governs at every typed
+   position, the integer text follows the library's canonical rule, the
+   metadata integers are bare JSON integer lexemes, and the class-free
+   structural refusal is suppressed at a record position whose fields accept
+   the value. *)
+
+type verdict = Accept | Refuse of int * string list
+
+let check_probe label decls raw verdict =
+  match (Decoder.decode ~decls raw, verdict) with
+  | Ok _, Accept -> ()
+  | Ok _, Refuse (klass, _) ->
+      Alcotest.fail
+        (Printf.sprintf "%s: decoded successfully, expected class %d" label
+           klass)
+  | Error refusal, Accept ->
+      Alcotest.fail
+        (Printf.sprintf "%s: refused at class %d: %s" label
+           refusal.Decoder.klass refusal.Decoder.message)
+  | Error refusal, Refuse (klass, tokens) ->
+      Alcotest.(check int) (label ^ ": class") klass refusal.Decoder.klass;
+      Alcotest.(check string) (label ^ ": stage") "decode" refusal.Decoder.stage;
+      List.iter
+        (fun token ->
+          Alcotest.(check bool)
+            (label ^ ": token " ^ token)
+            true
+            (Corpus_support.contains_sub refusal.Decoder.message token))
+        tokens
+
+let sec_unit =
+  [
+    ("s", Ir_types.Int);
+    ("e", Ir_types.Int);
+    ("c", Ir_types.List (Ir_types.Tuple []));
+  ]
+
+let probe_rows =
+  [
+    ( "probe c02 malformed shape at an accepting record",
+      [ ("v", Ir_types.Record sec_unit) ],
+      trace malformed_shape,
+      Accept );
+    ( "probe c38 malformed shape nested in an accepting record",
+      [ ("v", Ir_types.Record [ ("r", Ir_types.Record sec_unit) ]) ],
+      trace (Printf.sprintf "{\"r\":%s}" malformed_shape),
+      Accept );
+    ( "probe c45 one-key tag record",
+      [ ("v", Ir_types.Record [ ("tag", Ir_types.Str) ]) ],
+      trace "{\"tag\":\"hello\"}",
+      Accept );
+    ( "probe c49 one-key tag at a str position",
+      [ ("v", Ir_types.Str) ],
+      trace "{\"tag\":\"hello\"}",
+      Refuse (13, [ "cannot be typed" ]) );
+    ( "probe c46 one-key UNIT at a record",
+      [ ("v", Ir_types.Record [ ("tag", Ir_types.Str) ]) ],
+      trace "{\"tag\":\"UNIT\"}",
+      Refuse (16, [ "collision" ]) );
+    ( "probe c12 non-string tag at a str position",
+      [ ("v", Ir_types.Str) ],
+      trace "{\"tag\":true,\"value\":true}",
+      Refuse (10, [ "variant tag" ]) );
+    ( "probe c07 007 at an int",
+      [ ("v", Ir_types.Int) ],
+      trace "{\"#bigint\":\"007\"}",
+      Refuse (12, [ "non-canonical integer text" ]) );
+    ( "probe c08 -0 at an int",
+      [ ("v", Ir_types.Int) ],
+      trace "{\"#bigint\":\"-0\"}",
+      Refuse (12, [ "non-canonical integer text" ]) );
+    ( "probe c09 00 at an int",
+      [ ("v", Ir_types.Int) ],
+      trace "{\"#bigint\":\"00\"}",
+      Refuse (12, [ "non-canonical integer text" ]) );
+    ( "probe c11 non-canonical in a list",
+      [ ("v", Ir_types.List Ir_types.Int) ],
+      trace "[{\"#bigint\":\"007\"}]",
+      Refuse (12, [ "non-canonical integer text"; "states/0/v/0" ]) );
+    ( "probe c31 non-canonical map key",
+      [ ("v", Ir_types.Map (Ir_types.Int, Ir_types.Int)) ],
+      trace "{\"#map\":[[{\"#bigint\":\"007\"},{\"#bigint\":\"2\"}]]}",
+      Refuse (12, [ "non-canonical integer text"; "states/0/v/0/0" ]) );
+    ( "probe c19 loop as an exponent",
+      [ ("v", Ir_types.Int) ],
+      "{\"vars\":[\"v\"],\"loop\":1e0,\"states\":[{\"v\":{\"#bigint\":\"1\"}},{\"v\":{\"#bigint\":\"2\"}}]}",
+      Refuse (7, [ "loop must be an integer" ]) );
+    ( "probe c21 index as an exponent",
+      [ ("v", Ir_types.Int) ],
+      "{\"vars\":[\"v\"],\"states\":[{\"#meta\":{\"index\":0e0},\"v\":{\"#bigint\":\"1\"}}]}",
+      Refuse (6, [ "#meta.index at states/0"; "states/0/#meta" ]) );
+    ( "probe c39 loop bad and state #meta bad",
+      [ ("v", Ir_types.Int) ],
+      "{\"vars\":[\"v\"],\"loop\":\"x\",\"states\":[{\"#meta\":7,\"v\":{\"#bigint\":\"1\"}}]}",
+      Refuse (6, [ "#meta at states/0 is not an object"; "states/0/#meta" ]) );
+    ( "probe c40 loop bad and params bad",
+      [ ("v", Ir_types.Int) ],
+      "{\"vars\":[\"v\"],\"loop\":\"x\",\"params\":{},\"states\":[{\"v\":{\"#bigint\":\"1\"}}]}",
+      Refuse (7, [ "loop must be an integer" ]) );
+    ( "probe c42 bad index and bad loop",
+      [ ("v", Ir_types.Int) ],
+      "{\"vars\":[\"v\"],\"loop\":\"x\",\"states\":[{\"#meta\":{\"index\":\"z\"},\"v\":{\"#bigint\":\"1\"}}]}",
+      Refuse (6, [ "#meta.index at states/0"; "states/0/#meta" ]) );
+    ( "probe c23 object at params",
+      [ ("v", Ir_types.Int) ],
+      "{\"vars\":[\"v\"],\"params\":{},\"states\":[{\"v\":{\"#bigint\":\"1\"}}]}",
+      Refuse (8, [ "params must be an array, got object" ]) );
+    ( "probe c24 number at params",
+      [ ("v", Ir_types.Int) ],
+      "{\"vars\":[\"v\"],\"params\":7,\"states\":[{\"v\":{\"#bigint\":\"1\"}}]}",
+      Refuse (8, [ "params must be an array, got integer" ]) );
+    ( "probe c32 state #meta not an object",
+      [ ("v", Ir_types.Int) ],
+      "{\"vars\":[\"v\"],\"states\":[{\"#meta\":7,\"v\":{\"#bigint\":\"1\"}}]}",
+      Refuse (6, [ "#meta at states/0 is not an object"; "states/0/#meta" ]) );
+    ( "probe c33 vars missing",
+      [ ("v", Ir_types.Int) ],
+      "{\"states\":[{\"v\":{\"#bigint\":\"1\"}}]}",
+      Refuse (2, [ "vars is missing" ]) );
+    ( "probe c14 tag/value at a record",
+      [
+        ("v", Ir_types.Record [ ("tag", Ir_types.Str); ("value", Ir_types.Str) ]);
+      ],
+      trace "{\"tag\":\"a\",\"value\":\"b\"}",
+      Refuse (16, [ "collision" ]) );
+    ( "probe c15 UNIT at a record",
+      [ ("v", Ir_types.Record [ ("tag", Ir_types.Str) ]) ],
+      trace "{\"tag\":\"UNIT\"}",
+      Refuse (16, [ "collision" ]) );
+  ]
+
+let test_probe_rows () =
+  List.iter
+    (fun (label, decls, raw, verdict) -> check_probe label decls raw verdict)
+    probe_rows
+
 let suite =
   [
     Alcotest.test_case "malformed variant position" `Quick
@@ -237,4 +373,5 @@ let suite =
       test_cli_nested_null_shape;
     Alcotest.test_case "CLI nested well-formed list accepted" `Quick
       test_cli_nested_accepted;
+    Alcotest.test_case "probe table ruled verdicts" `Quick test_probe_rows;
   ]

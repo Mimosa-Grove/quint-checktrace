@@ -484,13 +484,7 @@ and decode_plain_object ~descent ~ty ~path members =
               ( tag,
                 decode_value ~descent ~ty:payload_ty ~path:(child path "value")
                   (List.assoc "value" members) )
-        | _ -> (
-            match ty with
-            | Some (Ir_types.Variant _) ->
-                refuse 10 ~path "variant tag at %s is not a string" path
-            | Some (Ir_types.Record _) ->
-                collision ~path "tag/value" "a variant"
-            | _ -> type_error ~path))
+        | _ -> refuse 10 ~path "variant tag at %s is not a string" path)
     end
   else
     match members with
@@ -620,41 +614,6 @@ module Lib = struct
                (member.key, to_json member.value))
              members)
 
-  (* Rebuild the ADR-015 form the typed phase reads. The library has already
-     accepted the value, so every branch is a form the typed pass can decode. *)
-  let rec value_to_json (value : Itf.Value.t) : Json_ast.t =
-    match value with
-    | Itf.Value.Bool value -> Json_ast.Bool value
-    | Itf.Value.String text -> Json_ast.String text
-    | Itf.Value.Bigint text ->
-        Json_ast.Object [ ("#bigint", Json_ast.String text) ]
-    | Itf.Value.List items -> Json_ast.Array (List.map value_to_json items)
-    | Itf.Value.Tuple items ->
-        Json_ast.Object
-          [ ("#tup", Json_ast.Array (List.map value_to_json items)) ]
-    | Itf.Value.Set items ->
-        Json_ast.Object
-          [ ("#set", Json_ast.Array (List.map value_to_json items)) ]
-    | Itf.Value.Map entries ->
-        Json_ast.Object
-          [
-            ( "#map",
-              Json_ast.Array
-                (List.map
-                   (fun (key, value) ->
-                     Json_ast.Array [ value_to_json key; value_to_json value ])
-                   entries) );
-          ]
-    | Itf.Value.Record fields ->
-        Json_ast.Object
-          (List.map (fun (key, value) -> (key, value_to_json value)) fields)
-    | Itf.Value.Variant (tag, payload) ->
-        Json_ast.Object
-          [ ("tag", Json_ast.String tag); ("value", value_to_json payload) ]
-    | Itf.Value.Unit -> Json_ast.Object [ ("tag", Json_ast.String "UNIT") ]
-    | Itf.Value.Unserializable text ->
-        Json_ast.Object [ ("#unserializable", Json_ast.String text) ]
-
   let map_states transform (root : Itf.Json_ast.t) : Itf.Json_ast.t =
     match root.Itf.Json_ast.node with
     | Itf.Json_ast.Object members ->
@@ -783,6 +742,8 @@ module Lib = struct
 
   let value_root path =
     match split path with
+    | "states" :: index :: "#meta" :: _ ->
+        Some (Printf.sprintf "states/%s" index)
     | "states" :: index :: name :: _ ->
         Some (Printf.sprintf "states/%s/%s" index name)
     | _ -> None
@@ -908,6 +869,34 @@ module Lib = struct
         | None -> None)
     | _ -> None
 
+  (* The refusals the declared type settles against the library's type-blind
+     reading. R17 forwards a malformed integer shape at a non-int position as a
+     record when the declared type accepts it, and R14 reads a one-key tag
+     object as a record at a non-record position. Both are refused by the
+     library before the typed pass sees the anchor JSON, so the anchor
+     suppresses them here and lets the declared type decide. The exact one-key
+     {"tag":"UNIT"} object keeps its class-16 refusal at a record position. *)
+  let declared_type_settles (r : Itf.Reader.refusal) ~root ~decls =
+    let path = match r.path with Some path -> path | None -> "" in
+    match r.kind with
+    | Itf.Reader.Structural_bigint_shape -> (
+        let base =
+          match shape_base path with Some base -> base | None -> path
+        in
+        match type_at root decls base with
+        | Some Ir_types.Int -> false
+        | Some ty -> (
+            match node_at root (split base) with
+            | Some node -> accepts_json ty node
+            | None -> false)
+        | None -> false)
+    | Itf.Reader.Ambiguous_record_shape -> (
+        match node_at root (split path) with
+        | Some (Json_ast.Object [ ("tag", Json_ast.String tag) ]) ->
+            tag <> "UNIT"
+        | _ -> false)
+    | _ -> false
+
   (* Map a library refusal to the anchor's class and wording. A format-level
      class is the library's; a split or position class is assigned here. *)
   let refusal (r : Itf.Reader.refusal) ~root ~decls =
@@ -946,7 +935,10 @@ module Lib = struct
                 Some path )
           | Itf.Reader.Trace_shape ->
               let detail =
-                if path = "vars" then "vars must be an array"
+                if path = "vars" then
+                  match node_at root (split "vars") with
+                  | None -> "vars is missing"
+                  | Some _ -> "vars must be an array"
                 else if path = "states" then "states must be an array"
                 else if path = "#meta" then "top-level #meta must be an object"
                 else if String.length path > 5 && String.sub path 0 5 = "vars/"
@@ -975,11 +967,18 @@ module Lib = struct
                   Printf.sprintf "#meta.index at %s is not an integer" base
                 else Printf.sprintf "#meta at %s is not an object" base
               in
-              (6, detail, Some base)
+              (6, detail, Some (base ^ "/#meta"))
           | Itf.Reader.Loop_shape ->
               (7, "loop must be an integer in the state range", Some "loop")
           | Itf.Reader.Params_shape ->
-              (8, "params must be an array", Some "params")
+              let observed =
+                match node_at root (split "params") with
+                | Some node -> Json_ast.type_name node
+                | None -> "absent"
+              in
+              ( 8,
+                Printf.sprintf "params must be an array, got %s" observed,
+                Some "params" )
           | Itf.Reader.Param_element ->
               ( 8,
                 Printf.sprintf "params element at %s is not a string" path,
@@ -1066,37 +1065,118 @@ module Lib = struct
         Refuse (klass, detail, refusal_path, r.offset)
 end
 
-(* One node entered once, for the deadline accounting the structural pass
-   keeps. The library has already applied the structural refusals. *)
-let rec count_nodes ~descent ~path json =
+(* The structural value walk: the type-independent checks over a declared
+   variable's value. It runs before the library decodes the value tree, so a
+   refusal that needs no declared type lands at stage decode before any
+   declaration type exists. The walk also consults the deadline at every node
+   and counts the nodes, which bounds the value size before the unbudgeted
+   library call. *)
+let rec walk_value ~descent ~path json =
   enter_node descent;
   match json with
   | Json_ast.Bool _ | Json_ast.String _ | Json_ast.Null -> ()
-  | Json_ast.Number _ -> ()
+  | Json_ast.Number _ -> refuse 10 ~path "bare JSON number at %s" path
   | Json_ast.Array items ->
       List.iteri
         (fun i item ->
-          count_nodes ~descent ~path:(child path (string_of_int i)) item)
+          walk_value ~descent ~path:(child path (string_of_int i)) item)
         items
-  | Json_ast.Object [ ("#unserializable", _) ] ->
-      refuse 11 ~path "#unserializable value at %s" path
-  | Json_ast.Object members ->
-      let exact_two =
-        List.length members = 2
-        && List.mem_assoc "tag" members
-        && List.mem_assoc "value" members
-      in
-      if exact_two then
-        match List.assoc_opt "tag" members with
-        | Some (Json_ast.String _) ->
-            count_nodes ~descent ~path:(child path "value")
-              (List.assoc "value" members)
-        | _ -> ()
-      else
-        List.iter
-          (fun (key, value) ->
-            count_nodes ~descent ~path:(child path key) value)
+  | Json_ast.Object members -> (
+      check_duplicates ~base:path members;
+      let hash_members =
+        List.filter
+          (fun (key, _) -> String.length key > 0 && key.[0] = '#')
           members
+      in
+      match hash_members with
+      | [] ->
+          let exact_two =
+            List.length members = 2
+            && List.mem_assoc "tag" members
+            && List.mem_assoc "value" members
+          in
+          if exact_two then
+            (* A variant payload is a value position only when the tag is a
+               string; a non-string tag is the typed phase's malformed-variant
+               refusal. *)
+            match List.assoc_opt "tag" members with
+            | Some (Json_ast.String _) ->
+                walk_value ~descent ~path:(child path "value")
+                  (List.assoc "value" members)
+            | _ -> ()
+          else
+            List.iter
+              (fun (key, value) ->
+                walk_value ~descent ~path:(child path key) value)
+              members
+      | [ (key, value) ] -> (
+          if List.length members > 1 then
+            refuse 9 ~path
+              "the # constructor %s at %s appears beside other object members"
+              key path;
+          match key with
+          | "#bigint" -> (
+              match value with
+              | Json_ast.String text when is_decimal_text text -> ()
+              | _ ->
+                  refuse 10 ~path "#bigint at %s is not a decimal string" path)
+          | "#tup" | "#set" -> (
+              match value with
+              | Json_ast.Array items ->
+                  List.iteri
+                    (fun i item ->
+                      walk_value ~descent
+                        ~path:(child path (string_of_int i))
+                        item)
+                    items
+              | _ -> refuse 10 ~path "%s at %s is not an array" key path)
+          | "#map" -> (
+              match value with
+              | Json_ast.Array entries ->
+                  List.iteri
+                    (fun i entry ->
+                      match entry with
+                      | Json_ast.Array [ k; v ] ->
+                          walk_value ~descent
+                            ~path:(child path (string_of_int i) ^ "/0")
+                            k;
+                          walk_value ~descent
+                            ~path:(child path (string_of_int i) ^ "/1")
+                            v
+                      | _ ->
+                          refuse 10 ~path
+                            "#map entry at %s is not a two-element array" path)
+                    entries
+              | _ -> refuse 10 ~path "#map at %s is not an array" path)
+          | "#unserializable" ->
+              refuse 11 ~path "#unserializable value at %s" path
+          | other -> refuse 9 ~path "unknown # constructor %s at %s" other path)
+      | _ ->
+          let names =
+            String.concat ", " (List.map (fun (key, _) -> key) hash_members)
+          in
+          refuse 9 ~path "more than one # key at %s: %s" path names)
+
+(* A conservative upper bound on the library's per-node decode cost. The
+   library decodes a value at roughly half a microsecond per node on the
+   reference machine; the projection allows twice that, so it refuses only a
+   value that clearly cannot finish inside the remaining deadline. The
+   projection runs before the unbudgeted library call, which is what bounds
+   the value decode by construction. *)
+let decode_seconds_per_node = 1.0e-6
+
+(** Refuse class 0 at the value-descent checkpoint when [nodes] cannot finish
+    inside the remaining deadline. With no deadline the projection does not
+    apply. *)
+let check_value_budget ~now ~deadline_at ~nodes =
+  match deadline_at with
+  | None -> ()
+  | Some at ->
+      let remaining = at -. now () in
+      if
+        remaining <= 0.0
+        || float_of_int nodes *. decode_seconds_per_node > remaining
+      then refuse 0 "the deadline expired during the value descent"
 
 (** True when [needle] occurs in [text]; an empty needle matches. *)
 let contains_text text needle =
@@ -1116,7 +1196,6 @@ type parsed = {
   source_mismatch : bool;
   metas : Json_ast.t option array;
   lib_root : Itf.Json_ast.t;
-  mutable cache : (string list * Itf.Reader.trace) option;
 }
 
 (** Build a decode-stage refusal from its class, message, path and offset. *)
@@ -1346,7 +1425,6 @@ let preparse_at ?spec_path ?(strict_source = false) ?deadline_at (raw : string)
               source_mismatch;
               metas;
               lib_root;
-              cache = None;
             }
         with Refuse (klass, detail, path, offset) ->
           Error (caught_refusal (klass, detail, path, offset)))
@@ -1354,25 +1432,23 @@ let preparse_at ?spec_path ?(strict_source = false) ?deadline_at (raw : string)
 (* The structural value pass: the declared names are readable from the IR
    before any type is resolved, so the type-independent refusals inside a
    declared value land at stage decode ahead of every resolution refusal. The
-   library decodes the declared values; the walk below keeps the deadline
-   accounting and the node count. *)
+   anchor walks the declared values first, which carries the deadline and
+   bounds the value size; the library then validates the value structure, and
+   the refusals the declared type settles are suppressed. *)
 
-(** Walk the declared [names]' values through every state of [parsed], returning
-    [Error] with the first refusal. [now] is the clock the deadline is read from
-    and [stats] the counters the pass records into. *)
+(** Walk the declared [names]' values through every state of [parsed], then
+    validate their structure through the library, returning [Error] with the
+    first refusal. [now] is the clock the deadline is read from and [stats] the
+    counters the pass records into. *)
 let decode_structural_at ?deadline_at ?(now = Unix.gettimeofday)
     ?(stats = fresh_stats ()) ?(decls = []) ~names (parsed : parsed) :
     (unit, refusal) result =
   try
-    let root = Lib.value_tree ~names parsed.lib_root in
-    (match Itf.Reader.decode_trace root with
-    | Ok trace -> parsed.cache <- Some (names, trace)
-    | Error refusal ->
-        raise (Lib.refusal refusal ~root:(Lib.to_json root) ~decls));
     let descent = { deadline_at; now; stats } in
+    let first_node = stats.nodes in
     List.iteri
       (fun i item ->
-        check_deadline ~now deadline_at "during the structural value pass";
+        check_deadline ~now deadline_at "during the value descent";
         match item with
         | Json_ast.Object state_members ->
             List.iter
@@ -1380,13 +1456,22 @@ let decode_structural_at ?deadline_at ?(now = Unix.gettimeofday)
                 match List.assoc_opt name state_members with
                 | None -> ()
                 | Some value ->
-                    count_nodes ~descent
+                    walk_value ~descent
                       ~path:(Printf.sprintf "states/%d/%s" i name)
                       value)
               names
         | _ -> ())
       parsed.state_items;
-    check_deadline ~now deadline_at "during the structural value pass";
+    check_deadline ~now deadline_at "during the value descent";
+    check_value_budget ~now ~deadline_at ~nodes:(stats.nodes - first_node);
+    let root = Lib.value_tree ~names parsed.lib_root in
+    let root_json = Lib.to_json root in
+    (match Itf.Reader.decode_trace root with
+    | Ok _ -> ()
+    | Error refusal ->
+        if not (Lib.declared_type_settles refusal ~root:root_json ~decls) then
+          raise (Lib.refusal refusal ~root:root_json ~decls));
+    check_deadline ~now deadline_at "during the value descent";
     Ok ()
   with Refuse (klass, detail, path, offset) ->
     Error (caught_refusal (klass, detail, path, offset))
@@ -1417,49 +1502,24 @@ let decode_typed_at ?deadline_at ?(now = Unix.gettimeofday)
           key
     | _ -> ());
     let declared_names = List.map fst decls in
-    let lib_trace =
-      match parsed.cache with
-      | Some (cached_names, trace) when cached_names = declared_names -> trace
-      | _ -> (
-          let root = Lib.value_tree ~names:declared_names parsed.lib_root in
-          match Itf.Reader.decode_trace root with
-          | Ok trace -> trace
-          | Error refusal ->
-              raise (Lib.refusal refusal ~root:(Lib.to_json root) ~decls))
-    in
     let descent = { deadline_at; now; stats } in
-    let lib_states = Array.of_list lib_trace.Itf.Reader.states in
     let states =
       List.mapi
         (fun i item ->
           check_deadline ~now deadline_at "during the typed descent";
           match item with
           | Json_ast.Object state_members ->
-              let lib_state = lib_states.(i) in
               let values =
                 List.map
                   (fun (name, ty) ->
+                    let path = Printf.sprintf "states/%d/%s" i name in
                     match List.assoc_opt name state_members with
                     | None ->
-                        refuse 5
-                          ~path:(Printf.sprintf "states/%d/%s" i name)
+                        refuse 5 ~path
                           "declared variable %s is missing from state %d at \
                            states/%d/%s"
                           name i i name
-                    | Some _ ->
-                        let path = Printf.sprintf "states/%d/%s" i name in
-                        let lib_value =
-                          match
-                            List.assoc_opt name lib_state.Itf.Reader.values
-                          with
-                          | Some value -> value
-                          | None ->
-                              refuse 5 ~path
-                                "declared variable %s is missing from state %d \
-                                 at states/%d/%s"
-                                name i i name
-                        in
-                        let value_json = Lib.value_to_json lib_value in
+                    | Some value_json ->
                         let value =
                           decode_value ~descent ~ty:(Some ty) ~path value_json
                         in

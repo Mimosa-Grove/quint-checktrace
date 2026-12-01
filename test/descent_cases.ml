@@ -241,6 +241,37 @@ let test_deadline_overshoot_is_one_node () =
    expected expiry were both derived from a wall-clock measurement; the
    replacement cells assert node counts against a scripted clock. *)
 
+(* The value-size projection refuses before the unbudgeted library call. A
+   20,000-node value needs 20 ms at the one-microsecond-per-node bound, so a
+   10 ms remaining budget refuses at the value-descent checkpoint without
+   decoding the value. *)
+let test_value_budget_projection () =
+  let parsed = list_parsed 20_000 in
+  let stats = Decoder.fresh_stats () in
+  (match
+     Decoder.decode_structural_at
+       ~now:(fun () -> 0.0)
+       ~stats ~deadline_at:0.01 ~names:[ "v" ] parsed
+   with
+  | Ok () -> Alcotest.fail "the value decode completed past its budget"
+  | Error refusal ->
+      Alcotest.(check string) "stage decode" "decode" refusal.Decoder.stage;
+      Alcotest.(check int) "class 0" 0 refusal.Decoder.klass;
+      Alcotest.(check bool)
+        "the value descent is the checkpoint" true
+        (contains refusal.Decoder.message "during the value descent"));
+  let stats = Decoder.fresh_stats () in
+  match
+    Decoder.decode_structural_at
+      ~now:(fun () -> 0.0)
+      ~stats ~deadline_at:1000.0 ~names:[ "v" ] parsed
+  with
+  | Ok () -> ()
+  | Error refusal ->
+      Alcotest.fail
+        ("the value decode refused inside a wide budget: "
+       ^ refusal.Decoder.message)
+
 (* The gate names the missing member. *)
 let remove_member key = function
   | Json_ast.Object fields -> Json_ast.Object (List.remove_assoc key fields)
@@ -346,6 +377,8 @@ let suite =
       `Quick test_expired_deadline_refuses_before_the_first_node;
     Alcotest.test_case "the deadline overshoot is one node" `Quick
       test_deadline_overshoot_is_one_node;
+    Alcotest.test_case "the value budget is projected before the decode" `Quick
+      test_value_budget_projection;
     Alcotest.test_case "gate names the missing member" `Quick
       test_gate_names_the_missing_member;
     Alcotest.test_case "duplicate table key fails closed" `Quick
