@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:quint-checktrace:report:0.2.2",
+  "$id": "urn:quint-checktrace:report:0.2.3",
   "title": "quint-checktrace machine report",
   "description": "The JSON document printed on standard output by quint-checktrace --format=json on exit 0 or exit 1. Every field name is part of the printed report contract. On exit 2 no report document is emitted and this schema does not apply: the diagnostic is plain text on standard error. The schema validates shape and the cap on a FAIL row's rendering, counted in code points as JSON Schema counts them, and it expresses one direction of the exit/summary relation: exit 0 forces fail to be 0, and exit 1 forces fail to be at least 1. The remaining relations are semantic rules the schema cannot check, because a report carries no outcome field for them: the two summary counts summing to the length of the invariants array, each summary count against the verdicts of the invariant rows (the pass count against the pass rows and the fail count against the fail rows), the invariants array's rows sorted by name, one row per requested invariant with duplicate request names collapsed, a FAIL row's state index against the trace's recorded states, the loop range against the state count, the sorted order of the name arrays, `trace.ignored_vars` membership (exactly the state keys the specification does not declare, `#meta` excepted), `trace.unknown_top_level_fields` membership (exactly the trace's unknown top-level names), the key set of a FAIL row's `state_value` (exactly the specification's declared variables plus `#meta`) and `source_mismatch`'s truth condition: true exactly when `#meta.source` is a present string differing from `spec.path`. The presence rule for `trace.source_type` and `trace.status_type` is also a semantic rule: each is present exactly when the corresponding `#meta` field is present as a non-string and absent when that field is absent or a string; the schema's conditionals express only the one-way implication that a present type field forces the corresponding source or status to null. The schema also does not check `state_value`, `rendering`, the path and digest fields or the state count against the trace or invocation bytes; those are checked by the decoder and report tests.",
   "type": "object",
@@ -14,7 +14,7 @@
       "required": ["name", "version"],
       "properties": {
         "name": {"const": "quint-checktrace"},
-        "version": {"const": "0.2.2"}
+        "version": {"const": "0.2.3"}
       }
     },
     "mode": {

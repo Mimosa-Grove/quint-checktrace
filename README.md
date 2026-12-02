@@ -16,7 +16,7 @@ machine-checkable records that work in CI.
 Status: the specification, the three JSON schemas and the fixture
 corpus are complete. The checker implements the decoder, the
 evaluator client, the human and machine reports and the corpus gate.
-This release is 0.2.2, pinned to Quint 0.34.0 and evaluator v0.8.0.
+This release is 0.2.3, pinned to Quint 0.34.0 and evaluator v0.8.0.
 
 ## Quick start
 

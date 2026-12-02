@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/sh
 # fetch-corpus.sh - materialise the manifest-scoped corpus from the pinned
 # corpus repository and verify every file against its provenance row.
 #
@@ -66,18 +66,36 @@ PROVENANCE="$CORPUS/PROVENANCE.md"
 [ -f "$PROVENANCE" ] || fail "the pinned tree carries no corpus/PROVENANCE.md"
 [ -f "$MANIFEST" ] || fail "the manifest $MANIFEST is absent"
 
-# 4. The distinct manifest paths, in a stable order.
+# 4. The distinct manifest paths, in a stable order. The match list is a
+#    temporary file: process substitution is a bash extension and a bashism
+#    defeats the POSIX shell the suite invokes.
 PATHS="$STAGE/paths"
+MATCHES="$STAGE/paths.raw"
 : > "$PATHS"
+if ! grep -o '"path" *: *"[^"]*"' "$MANIFEST" > "$MATCHES"; then
+  fail "the manifest $MANIFEST carries no path field"
+fi
 while IFS= read -r line; do
   value="${line#*:}"
   value="${value#*\"}"
   value="${value%\"}"
   [ -n "$value" ] && printf '%s\n' "$value" >> "$PATHS"
-done < <(grep -o '"path" *: *"[^"]*"' "$MANIFEST")
+done < "$MATCHES"
 sort -u "$PATHS" -o "$PATHS" || fail "cannot order the manifest paths"
 
-# 5. One file per path, each verified against its provenance row.
+# 5. One file per path, each verified against its provenance row. The SHA-256
+#    tool is resolved once: GNU coreutils ship sha256sum, macOS ships shasum
+#    and FreeBSD ships sha256. A missing tool is a named failure, never an
+#    empty digest.
+if command -v sha256sum >/dev/null 2>&1; then
+  DIGEST_CMD="sha256sum"
+elif command -v shasum >/dev/null 2>&1; then
+  DIGEST_CMD="shasum -a 256"
+elif command -v sha256 >/dev/null 2>&1; then
+  DIGEST_CMD="sha256"
+else
+  fail "no SHA-256 tool found: tried sha256sum, shasum -a 256 and sha256"
+fi
 STAGED="$STAGE/materialised"
 mkdir -p "$STAGED"
 COUNT=0
@@ -95,7 +113,10 @@ while IFS= read -r path; do
   if [ -z "$digest" ]; then
     fail "$path: its provenance row carries no sha256 digest"
   fi
-  actual="$(sha256sum "$source_file" | cut -d' ' -f1)"
+  actual="$($DIGEST_CMD "$source_file" | grep -m1 -o '[0-9a-f]\{64\}')"
+  if [ -z "$actual" ]; then
+    fail "$path: the SHA-256 tool produced no digest"
+  fi
   if [ "$actual" != "$digest" ]; then
     fail "$path: digest $actual does not match the provenance row $digest"
   fi

@@ -341,6 +341,14 @@ let test_single_stage_prefix () =
     "the resolve prefix appears once" false
     (contains resolve_capture.output "resolve: resolve:")
 
+let stub_suite =
+  [
+    Alcotest.test_case "version probe deadline scope" `Quick
+      test_version_probe_deadline_only;
+    Alcotest.test_case "gate deadline disagreement" `Slow
+      test_gate_deadline_no_disagreement;
+  ]
+
 let suite =
   [
     Alcotest.test_case "annotation id alias" `Quick test_alias_annotation_id;
@@ -351,12 +359,11 @@ let suite =
     Alcotest.test_case "unaliased instance resolves" `Quick
       test_unaliased_instance_resolves;
     Alcotest.test_case "CLI import refusals" `Quick test_cli_import_refusals;
-    Alcotest.test_case "version probe deadline scope" `Quick
-      test_version_probe_deadline_only;
     Alcotest.test_case "decode deadline" `Slow test_decode_deadline;
     Alcotest.test_case "gate non-string digest" `Quick
       test_gate_nonstring_digest;
-    Alcotest.test_case "gate deadline disagreement" `Slow
-      test_gate_deadline_no_disagreement;
     Alcotest.test_case "single stage prefix" `Quick test_single_stage_prefix;
   ]
+  @
+  if Exec_probe.supported () then stub_suite
+  else Corpus_support.skip_suite "resolver scope shims" (Exec_probe.reason ())

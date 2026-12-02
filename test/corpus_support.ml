@@ -75,6 +75,28 @@ let skip_suite name reason =
   Printf.printf "SKIP %s: %s\n%!" name reason;
   []
 
+(* The fetch script's external tools. The hermetic PATH is built from the
+   directories that provide them, resolved from the current environment: a
+   fixed PATH=/usr/bin:/bin is a Linux assumption (freebsd carries git in
+   /usr/local/bin and tar in /usr/bin; macOS ships shasum, not sha256sum). *)
+let tool_dir ~path name =
+  List.find_opt
+    (fun dir -> dir <> "" && Sys.file_exists (Filename.concat dir name))
+    (String.split_on_char ':' path)
+
+let hermetic_path ~path ~needs ~any_of =
+  match List.find_opt (fun name -> tool_dir ~path name = None) needs with
+  | Some missing -> Error missing
+  | None ->
+      let directories =
+        List.filter_map (fun name -> tool_dir ~path name) (needs @ any_of)
+        |> List.fold_left
+             (fun acc dir -> if List.mem dir acc then acc else dir :: acc)
+             []
+        |> List.rev
+      in
+      Ok (String.concat ":" directories)
+
 let jstr = function
   | Json_ast.String s -> s
   | _ -> failwith "expected a JSON string"

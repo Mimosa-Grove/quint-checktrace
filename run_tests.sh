@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # run_tests.sh - the repository gates, in order:
 #   1. dune build, including the corpus generator;
+#   1b. OCaml formatting: dune build @fmt;
 #   2. fixture regeneration: the generator re-runs in a scratch copy and the
 #      result must be byte-identical to the committed fixture tree;
 #   3. specification parsing: every fixture specification parses with the
@@ -34,6 +35,21 @@ if [ "$fail" -eq 0 ]; then
     echo "FAIL dune build"
     fail=1
   fi
+fi
+
+# 1b. OCaml formatting: the CI fmt job must not be the first to notice drift.
+if [ "$fail" -eq 0 ]; then
+  tmp="$(mktemp -d)"
+  trap 'rm -rf "$tmp"' EXIT
+  if "${DUNE[@]}" build @fmt > "$tmp/fmt.log" 2>&1; then
+    echo "PASS dune build @fmt"
+  else
+    echo "FAIL dune build @fmt: run 'dune build @fmt --auto-promote'"
+    head -n 40 "$tmp/fmt.log"
+    fail=1
+  fi
+  rm -rf "$tmp"
+  trap - EXIT
 fi
 
 # 2. Fixture regeneration: the committed corpus must be the generator output.

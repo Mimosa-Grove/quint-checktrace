@@ -61,6 +61,7 @@ let report_verdicts label baseline repeat repeat2 other =
   (same_seed, different_inputs)
 
 let () =
+  let arity_supported = Exec_probe.supported () in
   let seed, cases = parse_args (List.tl (Array.to_list Sys.argv)) in
   let report = Property_support.run ~cases seed in
   Property_support.print_report report;
@@ -72,15 +73,28 @@ let () =
   in
   let evaluator = Evaluator_property.run ~cases seed in
   Evaluator_property.print_report evaluator;
-  let arity = Evaluator_property.run_arity ~cases seed in
-  Evaluator_property.print_arity_report arity;
-  let arity_repeat = Evaluator_property.run_arity ~cases seed in
-  let arity_same =
-    arity.Evaluator_property.arity_verdict_digest
-    = arity_repeat.Evaluator_property.arity_verdict_digest
+  let arity =
+    if arity_supported then Some (Evaluator_property.run_arity ~cases seed)
+    else begin
+      Printf.printf "SKIP results-arity: %s; the suite drives a stub binary\n%!"
+        (Exec_probe.reason ());
+      None
+    end
   in
-  Printf.printf "property results-arity verdicts: same-seed=%b (two runs)\n"
-    arity_same;
+  let arity_same =
+    match arity with
+    | None -> true
+    | Some arity ->
+        Evaluator_property.print_arity_report arity;
+        let arity_repeat = Evaluator_property.run_arity ~cases seed in
+        let same =
+          arity.Evaluator_property.arity_verdict_digest
+          = arity_repeat.Evaluator_property.arity_verdict_digest
+        in
+        Printf.printf
+          "property results-arity verdicts: same-seed=%b (two runs)\n" same;
+        same
+  in
   let evaluator_repeat = Evaluator_property.run ~cases seed in
   let evaluator_repeat2 = Evaluator_property.run ~cases seed in
   let evaluator_other = Evaluator_property.run ~cases (seed + 1) in
@@ -170,7 +184,9 @@ let () =
   let passed =
     report.Property_support.failures = 0
     && evaluator.Evaluator_property.failures = 0
-    && arity.Evaluator_property.arity_failures = 0
+    && (match arity with
+      | None -> true
+      | Some arity -> arity.Evaluator_property.arity_failures = 0)
     && arity_same && resolver_same && resolver_inputs && evaluator_same
     && evaluator_inputs
     && totality.Decoder_property.failures = 0

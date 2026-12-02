@@ -111,9 +111,43 @@ let upstream () =
   let cache = Filename.concat work ".corpus-cache" in
   { work; repo; manifest; target; cache; pin }
 
+(* The external tools the fetch script needs at test time, resolved from the
+   current environment. The hermetic PATH keeps the no-user-PATH-leakage
+   intent, without the Linux assumption that every tool lives in /usr/bin or
+   /bin. *)
+let script_tools =
+  [
+    "sh";
+    "git";
+    "tar";
+    "grep";
+    "sort";
+    "cut";
+    "tr";
+    "cp";
+    "rm";
+    "mkdir";
+    "mktemp";
+    "dirname";
+  ]
+
+(* A missing SHA-256 tool is not a resolution failure: the script owns the
+   three-way chain and fails with a named message, which the suite asserts. *)
+let fetch_path () =
+  let path = Option.value (Sys.getenv_opt "PATH") ~default:"" in
+  match
+    Corpus_support.hermetic_path ~path ~needs:script_tools
+      ~any_of:[ "sha256sum"; "shasum"; "sha256" ]
+  with
+  | Ok value -> value
+  | Error missing ->
+      Alcotest.failf
+        "fetch test environment: no %s on PATH; the fetch script needs it"
+        missing
+
 let fetch_env upstream pin repo manifest target =
   [
-    ("PATH", "/usr/bin:/bin");
+    ("PATH", fetch_path ());
     ("QUINT_CORPUS_REPO", repo);
     ("QUINT_CORPUS_PIN", pin);
     ("QUINT_CORPUS_MANIFEST", manifest);
@@ -131,7 +165,7 @@ let run_fetch ?pin upstream ~repo ~manifest ~target =
   let pin = match pin with Some pin -> pin | None -> upstream.pin in
   sh
     ~env:(fetch_env upstream pin repo manifest target)
-    (Printf.sprintf "cd %s && bash %s"
+    (Printf.sprintf "cd %s && sh %s"
        (Filename.quote upstream.work)
        (Filename.quote (script ())))
 
@@ -251,8 +285,33 @@ let test_removed_corpus_paths () =
     "fixtures/hand-verified is present" true
     (Sys.file_exists (Filename.concat root "fixtures/hand-verified"))
 
+(* The tool resolution: a missing tool is a named failure, and a resolved
+   PATH provides every tool the script needs. *)
+let test_script_tool_resolution () =
+  (match
+     Corpus_support.hermetic_path ~path:"/nonexistent" ~needs:[ "sh" ]
+       ~any_of:[ "sha256sum" ]
+   with
+  | Error missing ->
+      Alcotest.(check string) "names the missing tool" "sh" missing
+  | Ok resolved -> Alcotest.fail ("resolved a PATH with no sh: " ^ resolved));
+  let resolved = fetch_path () in
+  let provides name =
+    match Corpus_support.tool_dir ~path:resolved name with
+    | Some _ -> true
+    | None -> false
+  in
+  List.iter
+    (fun name ->
+      Alcotest.(check bool)
+        (name ^ " is on the hermetic PATH")
+        true (provides name))
+    script_tools
+
 let suite =
   [
+    Alcotest.test_case "script tool resolution" `Quick
+      test_script_tool_resolution;
     Alcotest.test_case "materialises and deduplicates" `Quick
       test_materialises_and_deduplicates;
     Alcotest.test_case "offline second run" `Quick test_offline_second_run;

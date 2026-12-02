@@ -718,12 +718,20 @@ let test_writer_rendering () =
       Alcotest.(check string) label expected actual)
     cases
 
+let stub_suite =
+  [
+    Alcotest.test_case "wrong quint version" `Quick test_wrong_quint_version;
+    Alcotest.test_case "accepted quint version" `Quick test_accepted_version;
+    Alcotest.test_case "PATH shim" `Quick test_path_shim;
+    Alcotest.test_case "wrong quint precedes evaluator" `Quick
+      test_wrong_quint_precedes_evaluator;
+    Alcotest.test_case "version deadline" `Quick test_version_deadline;
+  ]
+
 let suite =
   [
     Alcotest.test_case "missing evaluator" `Quick test_missing_evaluator;
     Alcotest.test_case "digest mismatch" `Quick test_digest_mismatch;
-    Alcotest.test_case "wrong quint version" `Quick test_wrong_quint_version;
-    Alcotest.test_case "accepted quint version" `Quick test_accepted_version;
     Alcotest.test_case "evaluator pin resolves" `Quick
       test_evaluator_pin_resolves;
     Alcotest.test_case "panic mapping" `Quick test_panic_mapping;
@@ -738,10 +746,9 @@ let suite =
     Alcotest.test_case "above i64 verdict" `Quick test_above_i64_verdict;
     Alcotest.test_case "invariant as val" `Quick test_invariant_as_val;
     Alcotest.test_case "CLI matrix" `Quick test_cli_matrix;
-    Alcotest.test_case "PATH shim" `Quick test_path_shim;
-    Alcotest.test_case "wrong quint precedes evaluator" `Quick
-      test_wrong_quint_precedes_evaluator;
-    Alcotest.test_case "version deadline" `Quick test_version_deadline;
     Alcotest.test_case "binary missing evaluator" `Quick
       test_binary_missing_evaluator;
   ]
+  @
+  if Exec_probe.supported () then stub_suite
+  else Corpus_support.skip_suite "evaluator shims" (Exec_probe.reason ())

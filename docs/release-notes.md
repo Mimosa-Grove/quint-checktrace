@@ -1,5 +1,29 @@
 # Release notes
 
+## 0.2.3
+
+The 0.2.3 release makes the test harness portable across the platforms that
+the opam repository tests. The product behaviour is unchanged.
+
+Changes in this release:
+
+- The fetch cases invoke `scripts/fetch-corpus.sh` with `sh`. The script is
+  POSIX shell. FreeBSD has no `bash` on the test `PATH`.
+- The fetch cases build the hermetic test `PATH` from the directories that
+  provide the script's tools. The resolution reads the current environment.
+  The earlier fixed `PATH=/usr/bin:/bin` was a Linux assumption.
+- The fetch script resolves the SHA-256 tool through a chain: `sha256sum`,
+  then `shasum -a 256`, then `sha256`. The script reads the digest as the
+  first 64-hexadecimal run in the tool output. macOS ships `shasum` and
+  FreeBSD ships `sha256`.
+- The property harness probes whether the platform executes an
+  extension-less stub file. Windows cannot execute the stub. Where the probe
+  fails, the results-arity suite prints one `SKIP` line and runs nothing.
+  The evaluator and resolver-scope suites apply the same probe to their
+  shim-driven cells.
+- `run_tests.sh` runs `dune build @fmt`. Formatting drift fails the
+  workspace suite before the CI fmt job sees it.
+
 ## 0.2.2
 
 The 0.2.2 release makes the test suite run from the release archive. A test
