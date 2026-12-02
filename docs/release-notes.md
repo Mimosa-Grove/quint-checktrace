@@ -1,5 +1,19 @@
 # Release notes
 
+## 0.2.5
+
+The 0.2.5 release makes the fetch tests skip on a platform without the
+tools the fetch script needs. The product behaviour is unchanged.
+
+Changes in this release:
+
+- The fetch suite checks the external tools the fetch script needs before it
+  builds its cells. When a tool is absent, the suite prints one SKIP line
+  that names the missing tool. The suite also runs the two cells that never
+  execute the script.
+- A platform without `sh` on PATH no longer fails the seven fetch cells.
+  The cygwin opam test phase reported seven failures from this precondition.
+
 ## 0.2.4
 
 The 0.2.4 release removes the last device-path dependency from the test

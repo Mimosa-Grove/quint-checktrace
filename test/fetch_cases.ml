@@ -133,17 +133,21 @@ let script_tools =
 
 (* A missing SHA-256 tool is not a resolution failure: the script owns the
    three-way chain and fails with a named message, which the suite asserts. *)
-let fetch_path () =
+let fetch_environment () =
   let path = Option.value (Sys.getenv_opt "PATH") ~default:"" in
-  match
-    Corpus_support.hermetic_path ~path ~needs:script_tools
-      ~any_of:[ "sha256sum"; "shasum"; "sha256" ]
-  with
+  Corpus_support.hermetic_path ~path ~needs:script_tools
+    ~any_of:[ "sha256sum"; "shasum"; "sha256" ]
+
+(* A platform that lacks a tool the script needs skips the dependent cells;
+   the reason names the first missing tool. *)
+let fetch_reason missing =
+  Printf.sprintf "no %s on PATH; the fetch script needs it" missing
+
+let fetch_path () =
+  match fetch_environment () with
   | Ok value -> value
   | Error missing ->
-      Alcotest.failf
-        "fetch test environment: no %s on PATH; the fetch script needs it"
-        missing
+      Alcotest.failf "fetch test environment: %s" (fetch_reason missing)
 
 let fetch_env upstream pin repo manifest target =
   [
@@ -308,7 +312,11 @@ let test_script_tool_resolution () =
         true (provides name))
     script_tools
 
-let suite =
+(* The cells that execute the fetch script need its external tools. When a
+   tool is absent the suite skips those cells with a named reason, the same
+   shape as the other tool-dependent suites, and still runs the cells that
+   never execute the script. *)
+let dependent_suite =
   [
     Alcotest.test_case "script tool resolution" `Quick
       test_script_tool_resolution;
@@ -319,7 +327,18 @@ let suite =
     Alcotest.test_case "absent manifest path" `Quick test_absent_manifest_path;
     Alcotest.test_case "absent provenance row" `Quick test_absent_provenance_row;
     Alcotest.test_case "non-gitignored target" `Quick test_non_gitignored_target;
+  ]
+
+let independent_suite =
+  [
     Alcotest.test_case "gate refuses an absent corpus" `Quick
       test_gate_absent_corpus;
     Alcotest.test_case "removed corpus paths" `Quick test_removed_corpus_paths;
   ]
+
+let suite =
+  match fetch_environment () with
+  | Ok _ -> dependent_suite @ independent_suite
+  | Error missing ->
+      ignore (Corpus_support.skip_suite "fetch" (fetch_reason missing));
+      independent_suite
