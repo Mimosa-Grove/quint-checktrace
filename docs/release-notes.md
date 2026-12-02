@@ -1,5 +1,32 @@
 # Release notes
 
+## 0.2.2
+
+The 0.2.2 release makes the test suite run from the release archive. A test
+run in an extracted archive fails without this change. The product behaviour
+is unchanged.
+
+Changes in this release:
+
+- The test helper finds the source root by the `dune-project` marker. The
+  earlier walk required a `.git` directory, which an extracted archive does
+  not carry. A checkout and an archive now resolve the same root.
+- The gate and descent suites read the external Quint corpus. When the corpus
+  is absent, each suite skips with one printed line naming the missing path.
+  When the corpus is present, the suite runs in full.
+- The suites that invoke the `quint` binary skip with one printed line when
+  the binary is absent from `PATH`. The binary is not an opam dependency. An
+  opam build has no `quint` unless the environment provides one.
+- The test run prints each skip per suite. A skip is not a pass and not a
+  failure.
+- `alcotest` and `qcheck` carry `{with-test}` in `quint-checktrace.opam`. A
+  build without tests does not need them.
+
+The verification layering is explicit. A workspace run with `quint` 0.34.0
+and the fetched corpus runs every suite in full. An archive run has no `quint`
+and no corpus. It runs the archive-independent suites and prints one skip
+line for each dependent suite.
+
 ## 0.2.1
 
 The 0.2.1 release routes the ITF decoder through the published

@@ -25,15 +25,9 @@ let temp_dir () =
   Unix.mkdir path 0o700;
   path
 
-(* The corpus bytes are external (requirements R37): the materialised tree is
-   read from [QUINT_CORPUS_DIR], defaulting to [.corpus]. *)
-let corpus_dir () =
-  match Sys.getenv_opt "QUINT_CORPUS_DIR" with
-  | Some dir when dir <> "" ->
-      if Filename.is_relative dir then
-        Filename.concat (Corpus_support.repo_file ".") dir
-      else dir
-  | _ -> Filename.concat (Corpus_support.repo_file ".") ".corpus"
+(* The corpus bytes are external (requirements R37). Corpus_support reads the
+   materialised tree from [QUINT_CORPUS_DIR], defaulting to [.corpus]. *)
+let corpus_dir = Corpus_support.corpus_dir
 
 let registry_copies () =
   let root = temp_dir () in

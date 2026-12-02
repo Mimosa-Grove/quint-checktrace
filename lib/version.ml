@@ -10,7 +10,7 @@
    Licence: AGPL-3.0-or-later; see README.md. *)
 
 (** The product version string, reported by the banner. *)
-let number = "0.2.1"
+let number = "0.2.2"
 
 (** The banner line naming the product and its version. *)
 let banner = "quint-checktrace " ^ number

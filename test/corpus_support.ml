@@ -15,21 +15,65 @@ let first_existing candidates =
   | None ->
       failwith ("none of these paths exists: " ^ String.concat ", " candidates)
 
-(* The repository root is the nearest ancestor carrying the checkout (.git).
-   Tests run either from the repository root or from the dune build directory
-   (_build/default/test), so a fixed relative path is not enough. *)
+(* The repository root is the nearest ancestor carrying the dune-project
+   marker. The marker is present in a git checkout and in an extracted release
+   archive, while a checkout's .git directory does not survive extraction.
+   Tests run from the dune build directory (_build/default/test), so the walk
+   crosses the build tree: the source root is the parent of _build. *)
 let rec find_root directory =
-  if Sys.file_exists (Filename.concat directory ".git") then directory
+  if Filename.basename directory = "_build" then
+    let parent = Filename.dirname directory in
+    if parent = directory then
+      failwith ("no source directory above the build tree: " ^ directory)
+    else parent
+  else if Sys.file_exists (Filename.concat directory "dune-project") then
+    directory
   else
     let parent = Filename.dirname directory in
     if parent = directory then
       failwith
-        ("no checkout directory above the test working directory: " ^ directory)
+        ("no dune-project above the test working directory: " ^ directory)
     else find_root parent
 
-let repo_root = lazy (find_root (Sys.getcwd ()))
-let fixtures_dir () = Filename.concat (Lazy.force repo_root) "fixtures"
-let repo_file name = Filename.concat (Lazy.force repo_root) name
+let repo_root = find_root (Sys.getcwd ())
+let fixtures_dir () = Filename.concat repo_root "fixtures"
+let repo_file name = Filename.concat repo_root name
+
+(* The corpus bytes are external. The materialised tree is read from
+   [QUINT_CORPUS_DIR], defaulting to [.corpus]. *)
+let corpus_dir () =
+  match Sys.getenv_opt "QUINT_CORPUS_DIR" with
+  | Some dir when dir <> "" ->
+      if Filename.is_relative dir then Filename.concat repo_root dir else dir
+  | _ -> Filename.concat repo_root ".corpus"
+
+let corpus_present () =
+  let dir = corpus_dir () in
+  Sys.file_exists dir && Sys.is_directory dir
+
+let is_executable_file path =
+  Sys.file_exists path
+  && (not (Sys.is_directory path))
+  && (try
+        Unix.access path [ Unix.X_OK ];
+        true
+      with Unix.Unix_error _ -> false)
+
+(* The cells invoke the [quint] binary, which is not an opam dependency.
+   Presence is an executable file named [quint] on PATH. *)
+let quint_present () =
+  match Sys.getenv_opt "PATH" with
+  | None -> false
+  | Some path ->
+      List.exists
+        (fun dir ->
+          dir <> "" && is_executable_file (Filename.concat dir "quint"))
+        (String.split_on_char ':' path)
+
+(* A skipped suite prints one line naming the missing dependency. *)
+let skip_suite name reason =
+  Printf.printf "SKIP %s: %s\n%!" name reason;
+  []
 
 let jstr = function
   | Json_ast.String s -> s
