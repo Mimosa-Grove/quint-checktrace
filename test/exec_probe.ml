@@ -14,17 +14,18 @@ let probe () =
   output_string channel "#!/bin/sh\nexit 0\n";
   close_out channel;
   Unix.chmod stub 0o755;
-  let devnull = Unix.openfile "/dev/null" [ Unix.O_WRONLY ] 0 in
+  let sink = Child_sink.open_sink () in
   let executed =
     try
       let pid =
-        Unix.create_process stub [| stub |] Unix.stdin devnull devnull
+        Unix.create_process stub [| stub |] Unix.stdin
+          sink.Child_sink.descriptor sink.Child_sink.descriptor
       in
       let _, status = Unix.waitpid [] pid in
       status = Unix.WEXITED 0
     with Unix.Unix_error _ -> false
   in
-  Unix.close devnull;
+  Child_sink.close_sink sink;
   (try Sys.remove stub with Sys_error _ -> ());
   (try Unix.rmdir directory with Unix.Unix_error _ -> ());
   executed

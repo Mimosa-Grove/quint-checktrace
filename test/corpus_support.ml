@@ -223,16 +223,18 @@ let ir_cache : (string, Json_ast.t option) Hashtbl.t = Hashtbl.create 32
 
 let run_quint_parse spec out =
   let argv = [| "quint"; "parse"; "--out"; out; spec |] in
-  let devnull = Unix.openfile "/dev/null" [ Unix.O_WRONLY ] 0 in
+  let sink = Child_sink.open_sink () in
   let pid =
-    try Unix.create_process "quint" argv Unix.stdin devnull devnull
+    try
+      Unix.create_process "quint" argv Unix.stdin sink.Child_sink.descriptor
+        sink.Child_sink.descriptor
     with Unix.Unix_error (error, _, _) ->
-      Unix.close devnull;
+      Child_sink.close_sink sink;
       failwith
         (Printf.sprintf "cannot run quint: %s" (Unix.error_message error))
   in
   let _, status = Unix.waitpid [] pid in
-  Unix.close devnull;
+  Child_sink.close_sink sink;
   match status with Unix.WEXITED 0 -> true | _ -> false
 
 let ir_for spec_path =

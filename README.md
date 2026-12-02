@@ -16,7 +16,7 @@ machine-checkable records that work in CI.
 Status: the specification, the three JSON schemas and the fixture
 corpus are complete. The checker implements the decoder, the
 evaluator client, the human and machine reports and the corpus gate.
-This release is 0.2.3, pinned to Quint 0.34.0 and evaluator v0.8.0.
+This release is 0.2.4, pinned to Quint 0.34.0 and evaluator v0.8.0.
 
 ## Quick start
 
@@ -303,7 +303,7 @@ fixture corpus in a scratch copy and diffs it against the committed
 tree. It parses every fixture specification with Quint 0.34.0, and
 runs the test suite and the seed-controlled property runner. It prints
 `RESULT: pass` or `RESULT: fail` and exits non-zero on failure. The
-suite runs 117 tests, in four gate layers: the build, the fixture
+suite runs 118 tests, in four gate layers: the build, the fixture
 regeneration, the specification parse and the test runner.
 
 The formatting and lint gates are ocamlformat 0.29.0 and Zanuda 2.0.0:

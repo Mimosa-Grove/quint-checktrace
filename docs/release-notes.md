@@ -1,5 +1,22 @@
 # Release notes
 
+## 0.2.4
+
+The 0.2.4 release removes the last device-path dependency from the test
+harness. The product behaviour is unchanged.
+
+Changes in this release:
+
+- The stub-exec probe redirects the child's standard output and standard
+  error to a temporary file. The probe opened `/dev/null`. Native Windows
+  does not provide that path. Both test executables stopped at start with a
+  fatal `ENOENT` error.
+- The quint parse helper in the test support module uses the same
+  temporary-file redirect. The same latent failure sat behind the quint
+  skip.
+- A probe that cannot create its temporary file fails with a named reason.
+  The probe never continues silently.
+
 ## 0.2.3
 
 The 0.2.3 release makes the test harness portable across the platforms that

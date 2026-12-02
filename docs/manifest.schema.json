@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:quint-checktrace:manifest:0.2.3",
+  "$id": "urn:quint-checktrace:manifest:0.2.4",
   "title": "quint-checktrace corpus gate manifest",
   "description": "The reviewed manifest consumed by the corpus gate. The document is an array of rows, one row per candidate main module, identified by (path, main). A file with several runnable mains carries one row for each main. A file with no runnable main carries a single exclusion row whose main is null. This schema validates shape only. The semantic refusals cannot be expressed here: two rows with the same (path, main), a row whose invariants array repeats a name, a corpus file with no row and a row whose file is absent are all gate refusals. The schema also cannot check that every invariant of a recorded main carries a status, or that the statuses match the committed derivation records. Nor can it check that a main row with no invariant carries neither `max_steps` nor `seed`.",
   "type": "array",

@@ -1,7 +1,12 @@
 (library
  (name quint_checktrace_tests)
  (wrapped false)
- (modules property_support evaluator_property decoder_property exec_probe)
+ (modules
+  property_support
+  evaluator_property
+  decoder_property
+  exec_probe
+  child_sink)
  (libraries quint_checktrace qcheck-core qcheck-core.runner unix))
 
 (test
