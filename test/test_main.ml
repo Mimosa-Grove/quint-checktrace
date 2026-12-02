@@ -108,8 +108,7 @@ let () =
       ( "resolver scope",
         needs_corpus "resolver scope" Resolver_scope_cases.suite );
       ("stage order", needs_quint "stage order" Stage_order_cases.suite);
-      ( "descent",
-        needs_corpus_and_quint "descent" Descent_cases.suite );
+      ("descent", needs_corpus_and_quint "descent" Descent_cases.suite);
       ("taxonomy", needs_quint "taxonomy" Taxonomy_cases.suite);
       ("library boundary", needs_quint "library boundary" Swap_cases.suite);
       ( "corpus",

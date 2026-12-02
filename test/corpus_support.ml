@@ -31,8 +31,7 @@ let rec find_root directory =
   else
     let parent = Filename.dirname directory in
     if parent = directory then
-      failwith
-        ("no dune-project above the test working directory: " ^ directory)
+      failwith ("no dune-project above the test working directory: " ^ directory)
     else find_root parent
 
 let repo_root = find_root (Sys.getcwd ())
@@ -54,10 +53,11 @@ let corpus_present () =
 let is_executable_file path =
   Sys.file_exists path
   && (not (Sys.is_directory path))
-  && (try
-        Unix.access path [ Unix.X_OK ];
-        true
-      with Unix.Unix_error _ -> false)
+  &&
+    try
+      Unix.access path [ Unix.X_OK ];
+      true
+    with Unix.Unix_error _ -> false
 
 (* The cells invoke the [quint] binary, which is not an opam dependency.
    Presence is an executable file named [quint] on PATH. *)
