@@ -641,42 +641,137 @@ module Lib = struct
         }
     | _ -> root
 
+  (* A placeholder member: a shape-neutral value for a declared name the input
+     state omits. *)
+  let placeholder name =
+    {
+      Itf.Json_ast.key = name;
+      key_offset = 0;
+      value =
+        {
+          offset = 0;
+          path = Itf.Json_ast.Origin;
+          node = Itf.Json_ast.Bool true;
+        };
+    }
+
+  (* The structure pass sees only the declared names, so the vars member is
+     narrowed to the same set. The library requires every declared name in
+     every state, and the ignored members are removed from the states. A name
+     the state omits is filled with a shape-neutral placeholder: the missing
+     variable is the anchor's refusal (class 5), decided by the typed phase. *)
   let keep_values names (state : Itf.Json_ast.t) =
     match state.Itf.Json_ast.node with
     | Itf.Json_ast.Object members ->
-        {
-          state with
-          node =
-            Itf.Json_ast.Object
-              (List.filter
-                 (fun (member : Itf.Json_ast.member) ->
-                   member.key = "#meta" || List.mem member.key names)
-                 members);
-        }
+        let kept =
+          List.filter
+            (fun (member : Itf.Json_ast.member) ->
+              member.key = "#meta" || List.mem member.key names)
+            members
+        in
+        let present =
+          List.map (fun (member : Itf.Json_ast.member) -> member.key) kept
+        in
+        let filled =
+          List.filter_map
+            (fun name ->
+              if List.mem name present then None else Some (placeholder name))
+            names
+        in
+        { state with node = Itf.Json_ast.Object (kept @ filled) }
     | _ -> state
 
-  let shape_state (state : Itf.Json_ast.t) =
+  (* Every state that omits a declared name gains a shape-neutral placeholder
+     member: the library refuses a state whose declared variables are absent,
+     and the missing-variable refusal is the anchor's (class 5), decided by the
+     typed phase. *)
+  let shape_state names (state : Itf.Json_ast.t) =
     match state.Itf.Json_ast.node with
     | Itf.Json_ast.Object members ->
+        let shaped =
+          List.map
+            (fun (member : Itf.Json_ast.member) ->
+              if member.key = "#meta" then member
+              else
+                {
+                  member with
+                  value = { member.value with node = Itf.Json_ast.Bool true };
+                })
+            members
+        in
+        let present =
+          List.map (fun (member : Itf.Json_ast.member) -> member.key) shaped
+        in
+        let filled =
+          List.filter_map
+            (fun name ->
+              if List.mem name present then None else Some (placeholder name))
+            names
+        in
+        { state with node = Itf.Json_ast.Object (shaped @ filled) }
+    | _ -> state
+
+  (* The variable names the document declares, in order, as far as the vars
+     member carries them. *)
+  let declared_names (root : Itf.Json_ast.t) =
+    match root.Itf.Json_ast.node with
+    | Itf.Json_ast.Object members -> (
+        match
+          List.find_opt
+            (fun (member : Itf.Json_ast.member) -> member.key = "vars")
+            members
+        with
+        | Some { value = { node = Itf.Json_ast.Array items; _ }; _ } ->
+            List.filter_map
+              (fun (item : Itf.Json_ast.t) ->
+                match item.Itf.Json_ast.node with
+                | Itf.Json_ast.String name -> Some name
+                | _ -> None)
+              items
+        | _ -> [])
+    | _ -> []
+
+  let shape_tree root = map_states (shape_state (declared_names root)) root
+
+  (* The structure pass sees only the declared names, so the vars member is
+     narrowed to the same set. The library requires every declared name in
+     every state, and the ignored members are removed from the states. *)
+  let keep_vars names (root : Itf.Json_ast.t) : Itf.Json_ast.t =
+    match root.Itf.Json_ast.node with
+    | Itf.Json_ast.Object members ->
         {
-          state with
+          root with
           node =
             Itf.Json_ast.Object
               (List.map
                  (fun (member : Itf.Json_ast.member) ->
-                   if member.key = "#meta" then member
-                   else
-                     {
-                       member with
-                       value =
-                         { member.value with node = Itf.Json_ast.Bool true };
-                     })
+                   if member.key = "vars" then
+                     match member.value.Itf.Json_ast.node with
+                     | Itf.Json_ast.Array items ->
+                         {
+                           member with
+                           value =
+                             {
+                               member.value with
+                               node =
+                                 Itf.Json_ast.Array
+                                   (List.filter
+                                      (fun (item : Itf.Json_ast.t) ->
+                                        match item.Itf.Json_ast.node with
+                                        | Itf.Json_ast.String name ->
+                                            List.mem name names
+                                        | _ -> true)
+                                      items);
+                             };
+                         }
+                     | _ -> member
+                   else member)
                  members);
         }
-    | _ -> state
+    | _ -> root
 
-  let shape_tree root = map_states shape_state root
-  let value_tree ~names root = map_states (keep_values names) root
+  let value_tree ~names root =
+    keep_vars names (map_states (keep_values names) root)
 
   (* The acceptance a declared type gives a value, over the anchor JSON form.
      It mirrors the typed check without refusals, for the one class decision
@@ -946,6 +1041,17 @@ module Lib = struct
         in
         Refuse (klass, detail, Some parent, r.offset)
     | None ->
+        let state_meta_refusal () =
+          let base =
+            match value_root path with Some base -> base | None -> path
+          in
+          let detail =
+            if has_suffix path "index" then
+              Printf.sprintf "#meta.index at %s is not an integer" base
+            else Printf.sprintf "#meta at %s is not an object" base
+          in
+          (6, detail, Some (base ^ "/#meta"))
+        in
         let klass, detail, refusal_path =
           match r.kind with
           | Itf.Reader.Json_syntax -> (1, "not JSON", Some path)
@@ -980,16 +1086,7 @@ module Lib = struct
                 ( 15,
                   Printf.sprintf "vars contains an empty name at %s" path,
                   Some path )
-          | Itf.Reader.State_meta ->
-              let base =
-                match value_root path with Some base -> base | None -> path
-              in
-              let detail =
-                if has_suffix path "index" then
-                  Printf.sprintf "#meta.index at %s is not an integer" base
-                else Printf.sprintf "#meta at %s is not an object" base
-              in
-              (6, detail, Some (base ^ "/#meta"))
+          | Itf.Reader.State_meta -> state_meta_refusal ()
           | Itf.Reader.Loop_shape ->
               (7, "loop must be an integer in the state range", Some "loop")
           | Itf.Reader.Params_shape ->
@@ -1054,6 +1151,14 @@ module Lib = struct
                       base,
                     Some base )
               | _ -> (13, Printf.sprintf "null value at %s" path, Some path))
+          | Itf.Reader.Non_decimal_integer_text
+          | Itf.Reader.Non_canonical_integer_text
+            when path = "loop" ->
+              (7, "loop must be an integer in the state range", Some "loop")
+          | Itf.Reader.Non_decimal_integer_text
+          | Itf.Reader.Non_canonical_integer_text
+            when has_suffix path "index" ->
+              state_meta_refusal ()
           | Itf.Reader.Non_decimal_integer_text ->
               ( 10,
                 Printf.sprintf "#bigint at %s is not a decimal string" path,
@@ -1083,6 +1188,14 @@ module Lib = struct
               ( klass,
                 Printf.sprintf "integer shape at %s has a malformed member" base,
                 Some base )
+          | Itf.Reader.Max_depth ->
+              ( 0,
+                Printf.sprintf "the value nesting bound was exceeded at %s" path,
+                Some path )
+          | Itf.Reader.Cycle ->
+              ( 0,
+                Printf.sprintf "the value graph repeats a node at %s" path,
+                Some path )
         in
         Refuse (klass, detail, refusal_path, r.offset)
 end
@@ -1265,6 +1378,11 @@ let parse_error_refusal (error : Itf.Json.error) =
       refusal 1
         (Printf.sprintf "decode: class 1: trailing data at byte %d" offset)
         None (Some offset)
+  | Itf.Json.Max_depth ->
+      refusal 0
+        (Printf.sprintf
+           "decode: the document nesting bound was exceeded at byte %d" offset)
+        None (Some offset)
   | Itf.Json.Empty_document | Itf.Json.Truncated_input ->
       refusal 1
         (Printf.sprintf "decode: class 1: truncated JSON at byte %d" offset)
@@ -1305,15 +1423,22 @@ let preparse_at ?spec_path ?(strict_source = false) ?deadline_at (raw : string)
     error 0 "decode: the deadline expired before the document parse" None None
   else
     match Itf.Json.parse raw with
-    | Error parse_error -> Error (parse_error_refusal parse_error)
-    | Ok lib_root -> (
+    | Itf.Json.Refused parse_error -> Error (parse_error_refusal parse_error)
+    | Itf.Json.Stopped _ ->
+        error 0 "decode: the document read stopped before completion" None None
+    | Itf.Json.Completed lib_root -> (
         try
           check_deadline deadline_at "after the document parse";
           let root = Lib.to_json lib_root in
           let trace =
             match Itf.Reader.decode_trace (Lib.shape_tree lib_root) with
-            | Ok trace -> trace
-            | Error refusal -> raise (Lib.refusal refusal ~root ~decls:[])
+            | Itf.Reader.Completed trace -> trace
+            | Itf.Reader.Stopped _ ->
+                refuse 0
+                  "the trace read stopped before completion during the \
+                   structure pass"
+            | Itf.Reader.Refused refusal ->
+                raise (Lib.refusal refusal ~root ~decls:[])
           in
           let members =
             match root with
@@ -1489,8 +1614,11 @@ let decode_structural_at ?deadline_at ?(now = Unix.gettimeofday)
     let root = Lib.value_tree ~names parsed.lib_root in
     let root_json = Lib.to_json root in
     (match Itf.Reader.decode_trace root with
-    | Ok _ -> ()
-    | Error refusal ->
+    | Itf.Reader.Completed _ -> ()
+    | Itf.Reader.Stopped _ ->
+        refuse 0
+          "the trace read stopped before completion during the value validation"
+    | Itf.Reader.Refused refusal ->
         if not (Lib.declared_type_settles refusal ~root:root_json ~decls) then
           raise (Lib.refusal refusal ~root:root_json ~decls));
     check_deadline ~now deadline_at "during the value descent";

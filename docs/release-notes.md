@@ -1,5 +1,27 @@
 # Release notes
 
+## 0.2.6
+
+The 0.2.6 release moves quint-checktrace to the itf-ocaml 0.2.0 reader. The
+reader reports an outcome in place of a result. It also refuses a state that
+omits a declared variable and a loop or index text outside the decimal
+grammar. The checker keeps its own refusal classes across the new library
+surface.
+
+Changes in this release:
+
+- The decoder reads the itf-ocaml outcome: completed, refused or stopped. A
+  stopped read is class 0, the class the checker reports for a resource bound.
+- The reader's nesting bound and cycle refusal map to class 0.
+- The structural pass narrows the vars member to the declared names. The
+  library refuses a state that omits a declared name.
+- The structural pass fills a declared name the state omits with a placeholder
+  value. The missing-variable refusal stays class 5 at the typed phase.
+- A loop text outside the decimal grammar stays class 7. An index text outside
+  it stays class 6.
+- The package declares itf-ocaml 0.2.0 or later. Both CI workflows pin that
+  tag.
+
 ## 0.2.5
 
 The 0.2.5 release makes the fetch tests skip on a platform without the
