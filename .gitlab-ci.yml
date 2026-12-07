@@ -21,7 +21,7 @@ variables:
   OCAMLFORMAT_VERSION: "0.29.0"
   ZANUDA_VERSION: "2.0.0"
   QUINT_AUDIT_PIN: "git+https://github.com/Mimosa-Grove/quint-audit.git#c676e36"
-  ITF_OCAML_PIN: "git+https://github.com/Mimosa-Grove/itf-ocaml.git#c356df97aa32f194fb38edc0f46d6285e8d7f8c4"
+  ITF_OCAML_PIN: "git+https://github.com/Mimosa-Grove/itf-ocaml.git#0.2.0"
   OPAMROOT: "$CI_PROJECT_DIR/.ci-deps/opam"
 
 cache:

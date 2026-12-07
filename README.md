@@ -16,7 +16,7 @@ machine-checkable records that work in CI.
 Status: the specification, the three JSON schemas and the fixture
 corpus are complete. The checker implements the decoder, the
 evaluator client, the human and machine reports and the corpus gate.
-This release is 0.2.5, pinned to Quint 0.34.0 and evaluator v0.8.0.
+This release is 0.2.6, pinned to Quint 0.34.0 and evaluator v0.8.0.
 
 ## Quick start
 
@@ -218,14 +218,14 @@ The checker is built from OCaml 5.3 sources. You need OCaml 5.3, dune
 and opam.
 
 The checker depends on [itf-ocaml](https://github.com/Mimosa-Grove/itf-ocaml)
-0.1.0, the ITF reader and writer. The release is not in the opam repository
+0.2.0, the ITF reader and writer. The release is not in the opam repository
 yet. Pin it from its repository before the install:
 
 ```sh
 git clone https://github.com/Mimosa-Grove/quint-checktrace
 cd quint-checktrace
 opam pin add --yes itf-ocaml \
-  "git+https://github.com/Mimosa-Grove/itf-ocaml.git#0.1.0"
+  "git+https://github.com/Mimosa-Grove/itf-ocaml.git#0.2.0"
 opam install . --yes
 eval $(opam env)
 ```
