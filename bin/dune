@@ -1,7 +1,7 @@
 (executable
  (name main)
  (public_name quint-checktrace)
- (libraries quint_checktrace cmdliner))
+ (libraries quint_checktrace))
 
 (install
  (section bin)

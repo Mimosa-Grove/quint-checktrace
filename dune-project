@@ -8,7 +8,7 @@
  (synopsis "Trace-to-specification conformance for Quint")
  (description
   "Checks recorded execution traces against a Quint specification's invariants, with a digest-pinned evaluator and a CI gate")
- (depends ocaml dune (itf-ocaml (>= 0.2.0)) cmdliner (alcotest :with-test)
+ (depends ocaml dune (itf-ocaml (>= 0.2.0)) (alcotest :with-test)
   (qcheck :with-test))
  (authors "Phill Clarke <phill@mimosadev.org>")
  (maintainers "Phill Clarke <phill@mimosadev.org>")

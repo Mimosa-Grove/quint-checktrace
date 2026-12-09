@@ -32,7 +32,7 @@ jobs:
       - name: Install dependencies
         run: |
           opam install . --deps-only --with-test --yes
-          opam install --yes cmdliner alcotest qcheck ocamlformat.0.29.0 zanuda.2.0.0
+          opam install --yes alcotest qcheck ocamlformat.0.29.0 zanuda.2.0.0
       - name: Install the pinned evaluator and assert its digest
         run: |
           mkdir -p "$HOME/.quint/rust-evaluator-v0.8.0"

@@ -24,6 +24,11 @@ Changes in this release:
   fixtures, 135 specification files in all.
 - The contract records the rule: R14 states the record reading and R18 class
   13 states the class's scope, with errata entry E17.
+- The `cmdliner` dependency is removed. The command line has been parsed from
+  `Sys.argv` by hand since the first release, so the declaration was unused.
+  The opam dependency list, the binary's dune stanza and the two CI install
+  lines no longer name it. This answers the opam-repository review comment on
+  PR #31416, where the removal was promised for the next version.
 
 ## 0.2.6
 
