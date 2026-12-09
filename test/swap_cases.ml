@@ -166,6 +166,28 @@ let test_cli_library_refused_record_forms () =
     "{\"vars\":[\"r\"],\"states\":[{\"#meta\":{\"index\":0},\"r\":{\"tag\":\"hello\"}}]}";
   check_cli_accepts "cli: one-key tag record reaches the evaluator"
     [ spec; trace; "--main=TagRec"; "--invariant=ok" ];
+  let spec = Filename.concat directory "tag-bool.qnt" in
+  write_file spec
+    ("module TagBool {\n  var r: { tag: bool }\n\n"
+   ^ "  val ok = r.tag == true\n}\n");
+  let trace = Filename.concat directory "tag-bool.itf.json" in
+  write_file trace
+    "{\"vars\":[\"r\"],\"states\":[{\"#meta\":{\"index\":0},\"r\":{\"tag\":true}}]}";
+  check_cli_accepts "cli: one-key non-STRING tag record reaches the evaluator"
+    [ spec; trace; "--main=TagBool"; "--invariant=ok" ];
+  let spec = Filename.concat directory "tag-bool-fail.qnt" in
+  write_file spec
+    ("module TagBoolFail {\n  var r: { tag: bool }\n\n"
+   ^ "  val bad = not(r.tag)\n}\n");
+  let capture =
+    run_cli [ spec; trace; "--main=TagBoolFail"; "--invariant=bad" ]
+  in
+  Alcotest.(check bool)
+    "cli: one-key non-STRING tag record FAILs" true
+    (capture.Proc.status = Some 1);
+  Alcotest.(check bool)
+    "cli: the record renders its field set" true
+    (Corpus_support.contains_sub capture.Proc.output "{ tag: true }");
   let spec = Filename.concat directory "sec-two.qnt" in
   write_file spec
     ("module SecTwo {\n  var r: { e: int, s: int, c: List[()] }\n\n"
@@ -416,6 +438,22 @@ let probe_rows =
       [ ("v", Ir_types.Record [ ("tag", Ir_types.Str) ]) ],
       trace "{\"tag\":\"UNIT\"}",
       Refuse (16, [ "collision" ]) );
+    ( "probe c52 one-member non-UNIT tag record",
+      [ ("v", Ir_types.Record [ ("tag", Ir_types.Bool) ]) ],
+      trace "{\"tag\":true}",
+      Accept );
+    ( "probe c53 one-member non-UNIT tag at a str position",
+      [ ("v", Ir_types.Str) ],
+      trace "{\"tag\":true}",
+      Refuse (13, [ "cannot be typed" ]) );
+    ( "probe c54 tag/value at a variant position",
+      [ ("v", Ir_types.Variant [ ("A", Ir_types.Bool) ]) ],
+      trace "{\"tag\":\"A\",\"value\":true}",
+      Accept );
+    ( "probe c55 UNIT at a unit position",
+      [ ("v", Ir_types.Tuple []) ],
+      trace "{\"tag\":\"UNIT\"}",
+      Accept );
   ]
 
 let test_probe_rows () =
@@ -423,8 +461,24 @@ let test_probe_rows () =
     (fun (label, decls, raw, verdict) -> check_probe label decls raw verdict)
     probe_rows
 
+(* A one-member tag object whose tag value is not the string UNIT is a record
+   at every position. The pinned library refuses the shape as an ambiguous
+   record shape before the declared type is read, so the anchor suppresses that
+   refusal and lets the declared type decide: a record-typed position accepts
+   the form, and any other position refuses it under class 13 with the
+   typed-pass wording. *)
+let test_one_member_tag_record () =
+  check_accepted "one-member non-UNIT tag record"
+    [ ("v", Ir_types.Record [ ("tag", Ir_types.Bool) ]) ]
+    "{\"tag\":true}";
+  check_class "one-member non-UNIT tag at a str position"
+    [ ("v", Ir_types.Str) ]
+    "{\"tag\":true}" 13
+
 let suite =
   [
+    Alcotest.test_case "one-member non-UNIT tag record" `Quick
+      test_one_member_tag_record;
     Alcotest.test_case "malformed variant position" `Quick
       test_narrowed_variant_position;
     Alcotest.test_case "non-canonical int text" `Quick

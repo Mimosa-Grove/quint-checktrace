@@ -14,7 +14,7 @@ set -u
 DIR="$(cd "$(dirname "$0")" && pwd)"
 QUINT="${QUINT:-quint}"
 QUINT_VERSION="0.34.0"
-SPEC_COUNT="134"
+SPEC_COUNT="135"
 fail=0
 
 # 1. OCaml library, checker and corpus generator.

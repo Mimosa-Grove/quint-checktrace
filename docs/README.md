@@ -27,7 +27,7 @@ one accepting document and at least one refusing mutation of it.
 
 ## The fixture corpus and its generator
 
-`fixtures/` holds 125 edge fixtures and 8 hand-verified fixtures, 134
+`fixtures/` holds 126 edge fixtures and 8 hand-verified fixtures, 135
 specification files in all. Each fixture pairs a specification and a trace
 with a complete expected outcome. The tree is generated: `maintenance/build_fixtures`
 (a dune executable built by `dune build`) writes the edge fixtures and the

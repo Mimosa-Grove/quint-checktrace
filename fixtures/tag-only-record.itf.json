@@ -1,0 +1,15 @@
+{
+  "states": [
+    {
+      "#meta": {
+        "index": 0
+      },
+      "r": {
+        "tag": true
+      }
+    }
+  ],
+  "vars": [
+    "r"
+  ]
+}

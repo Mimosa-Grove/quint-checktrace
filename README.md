@@ -16,7 +16,7 @@ machine-checkable records that work in CI.
 Status: the specification, the three JSON schemas and the fixture
 corpus are complete. The checker implements the decoder, the
 evaluator client, the human and machine reports and the corpus gate.
-This release is 0.2.6, pinned to Quint 0.34.0 and evaluator v0.8.0.
+This release is 0.2.7, pinned to Quint 0.34.0 and evaluator v0.8.0.
 
 ## Quick start
 
@@ -190,8 +190,8 @@ this repository. The corpus specifications are fetched at test time
 from their own repository, and only their manifest, derivation records
 and recorded traces are committed here.
 
-`fixtures/` is the regression net: 125 edge fixtures and 8
-hand-verified fixtures, 134 specification files in all. Each fixture
+`fixtures/` is the regression net: 126 edge fixtures and 8
+hand-verified fixtures, 135 specification files in all. Each fixture
 pairs a specification and a trace with a complete expected outcome.
 Comparison, not review, catches any decoder, report or evaluator
 change that alters a verdict.

@@ -1,5 +1,30 @@
 # Release notes
 
+## 0.2.7
+
+The 0.2.7 release aligns the decoder's record rule with the family
+value-form specification. A one-member `tag` object whose tag value is not the
+string `UNIT` is a record at every position. The two claimed sets keep their
+readings: the `tag`/`value` pair with a string tag is the variant path and the
+exact `{"tag":"UNIT"}` object is the unit path.
+
+Changes in this release:
+
+- A one-member `tag` object with any other value decodes as a record and
+  reaches the evaluator as the other records do. At a record-typed position
+  whose field types check, the run returns a verdict; at any other position
+  the typed pass refuses it as class 13, a value that cannot be typed against
+  the declaration.
+- The pinned library refuses every one-member tag object as an ambiguous
+  record shape before the declared type is read. The decoder suppresses that
+  refusal for the record form and keeps it for the exact `{"tag":"UNIT"}`
+  object, whose class-16 refusal at a record-typed position is unchanged.
+- The fixture corpus gains `tag-only-record`, the record acceptance the
+  family specification states. It runs 126 edge fixtures and 8 hand-verified
+  fixtures, 135 specification files in all.
+- The contract records the rule: R14 states the record reading and R18 class
+  13 states the class's scope, with errata entry E17.
+
 ## 0.2.6
 
 The 0.2.6 release moves quint-checktrace to the itf-ocaml 0.2.0 reader. The

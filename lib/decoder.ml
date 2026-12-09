@@ -988,11 +988,12 @@ module Lib = struct
 
   (* The refusals the declared type settles against the library's type-blind
      reading. R17 forwards a malformed integer shape at a non-int position as a
-     record when the declared type accepts it, and R14 reads a one-key tag
-     object as a record at a non-record position. Both are refused by the
-     library before the typed pass sees the anchor JSON, so the anchor
-     suppresses them here and lets the declared type decide. The exact one-key
-     {"tag":"UNIT"} object keeps its class-16 refusal at a record position. *)
+     record when the declared type accepts it, and R14 reads a one-member tag
+     object whose tag value is not the string UNIT as a record at every
+     position. Both are refused by the library before the typed pass sees the
+     anchor JSON, so the anchor suppresses them here and lets the declared type
+     decide. The exact one-key {"tag":"UNIT"} object keeps its class-16 refusal
+     at a record position. *)
   let declared_type_settles (r : Itf.Reader.refusal) ~root ~decls =
     let path = match r.path with Some path -> path | None -> "" in
     match r.kind with
@@ -1008,9 +1009,15 @@ module Lib = struct
             | None -> false)
         | None -> false)
     | Itf.Reader.Ambiguous_record_shape -> (
+        (* The family value-form rule: a one-member tag object whose tag value
+           is not the string UNIT is a record. The pinned library refuses every
+           one-member tag object before the declared type is read, so the anchor
+           suppresses that refusal and lets the declared type decide. The exact
+           {"tag":"UNIT"} object keeps its class-16 refusal at a record
+           position. *)
         match node_at root (split path) with
-        | Some (Json_ast.Object [ ("tag", Json_ast.String tag) ]) ->
-            tag <> "UNIT"
+        | Some (Json_ast.Object [ ("tag", Json_ast.String "UNIT") ]) -> false
+        | Some (Json_ast.Object [ ("tag", _) ]) -> true
         | _ -> false)
     | _ -> false
 

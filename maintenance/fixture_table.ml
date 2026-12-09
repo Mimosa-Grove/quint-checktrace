@@ -10027,6 +10027,80 @@ let entry_tagged_record =
     hand = false;
   }
 
+let entry_tag_only_record =
+  {
+    name = "tag-only-record";
+    spec =
+      "module TagOnly {\n\
+      \  type T = { tag: bool }\n\n\
+      \  var r: T\n\n\
+      \  val tagIsTrue = r.tag\n\
+       }";
+    trace =
+      TText
+        "{\n\
+        \  \"states\": [\n\
+        \    {\n\
+        \      \"#meta\": {\n\
+        \        \"index\": 0\n\
+        \      },\n\
+        \      \"r\": {\n\
+        \        \"tag\": true\n\
+        \      }\n\
+        \    }\n\
+        \  ],\n\
+        \  \"vars\": [\n\
+        \    \"r\"\n\
+        \  ]\n\
+         }";
+    trace_rel = None;
+    expected =
+      JObj
+        [
+          ("expected_exit", JNum 0);
+          ( "expected_report",
+            JObj
+              [
+                ("exit", JNum 0);
+                ("ignored_vars", JArr []);
+                ( "invariants",
+                  JArr
+                    [
+                      JObj
+                        [ ("name", JStr "tagIsTrue"); ("verdict", JStr "pass") ];
+                    ] );
+                ("source", JNull);
+                ("source_mismatch", JNull);
+                ("states", JNum 1);
+                ("status", JNull);
+                ("summary", JObj [ ("fail", JNum 0); ("pass", JNum 1) ]);
+                ("trace_sha256", JNull);
+                ("unknown_top_level_fields", JArr []);
+              ] );
+          ("expected_source", JStr "requirements");
+          ("fixture", JStr "tag-only-record");
+          ( "invocation",
+            JObj
+              [
+                ( "args",
+                  JArr
+                    [
+                      JStr "tag-only-record.qnt";
+                      JStr "tag-only-record.itf.json";
+                      JStr "--main=TagOnly";
+                      JStr "--invariant=tagIsTrue";
+                    ] );
+              ] );
+          ( "requirement",
+            JStr
+              "R36: a one-member tag object whose value is not UNIT is a record"
+          );
+        ];
+    expected_human = None;
+    derivation = None;
+    hand = false;
+  }
+
 let entry_text_escapes =
   {
     name = "text-escapes";
@@ -11368,6 +11442,7 @@ let entries =
     entry_states_not_array;
     entry_status_ok_failing;
     entry_status_violation_passing;
+    entry_tag_only_record;
     entry_tagged_record;
     entry_text_escapes;
     entry_two_instance;

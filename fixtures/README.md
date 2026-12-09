@@ -160,7 +160,7 @@ Every item of the edge-fixture contract is carried by at least one fixture.
 | valid loop, out-of-range loop, negative loop | `loop-valid`, `loop-out-of-range`, `loop-negative` |
 | unknown top-level fields accepted and listed sorted | `unknown-top-level-fields` |
 | MBT variables, Apalache instrumentation, an unrelated extra key | `mbt-vars`, `apalache-instrumentation`, `extra-key` |
-| every value form, a tag-bearing record with other fields, a variant, both record collisions, the unit tuple | `value-forms`, `tagged-record`, `variant-accepted`, `collision-record`, `collision-unit`, `unit-tuple-accepted`, `unit-result` |
+| every value form, a tag-bearing record with other fields, a one-member tag record, a variant, both record collisions, the unit tuple | `value-forms`, `tagged-record`, `tag-only-record`, `variant-accepted`, `collision-record`, `collision-unit`, `unit-tuple-accepted`, `unit-result` |
 | unknown `#` constructor, more than one `#` key, a record field starting with `#` | `class9-unknown-hash`, `class9-two-hash`, `class9-record-hash` |
 | malformed `#bigint`, `#set`, `#tup`, `#map`, variant; bare JSON number | `class10-bigint`, `class10-set`, `class10-tup`, `class10-map`, `class10-variant-tag`, `class10-bare-number` |
 | `#unserializable` | `unserializable` |
@@ -309,14 +309,14 @@ quint parse --out "$TMPDIR/fixture.ir.json" <fixture>.qnt
 
 ## Counts
 
-125 edge fixtures, 8 hand-verified fixtures, 134 specification files (125 edge
+126 edge fixtures, 8 hand-verified fixtures, 135 specification files (126 edge
 fixture specifications, eight hand-verified specifications and the companion
 module `spec.qnt`). The tree also carries ten producer traces under `traces/`
 and 42 evaluator request and capture pairs under `probes/`.
 
 ## Lint baseline
 
-`quint-audit lint` over the 133 fixture specification files (the companion
+`quint-audit lint` over the 134 fixture specification files (the companion
 module `spec.qnt` beside them is not part of the lint set), with the default
 fail threshold. `bigint-s-two-chunk` carries the same specification text as
 `bigint-sign`:
