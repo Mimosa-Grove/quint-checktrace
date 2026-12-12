@@ -20,7 +20,7 @@ variables:
   DUNE_VERSION: "3.17.2"
   OCAMLFORMAT_VERSION: "0.29.0"
   ZANUDA_VERSION: "2.0.0"
-  QUINT_AUDIT_PIN: "git+https://github.com/Mimosa-Grove/quint-audit.git#c676e36"
+  QUINT_AUDIT_PIN: "git+https://github.com/Mimosa-Grove/quint-audit.git#6d1b15f"
   ITF_OCAML_PIN: "git+https://github.com/Mimosa-Grove/itf-ocaml.git#0.2.1"
   OPAMROOT: "$CI_PROJECT_DIR/.ci-deps/opam"
 

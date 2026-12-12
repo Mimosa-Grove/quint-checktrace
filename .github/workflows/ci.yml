@@ -90,7 +90,7 @@ jobs:
       - name: Install quint-audit
         run: |
           opam pin add --yes quint-audit \
-            "git+https://github.com/Mimosa-Grove/quint-audit.git#c676e36"
+            "git+https://github.com/Mimosa-Grove/quint-audit.git#6d1b15f"
           opam install --yes quint-audit
       - name: Specification gate
         run: opam exec -- ./scripts/spec-gate.sh
