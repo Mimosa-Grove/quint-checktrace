@@ -29,6 +29,9 @@ Changes in this release:
   The opam dependency list, the binary's dune stanza and the two CI install
   lines no longer name it. This answers the opam-repository review comment on
   PR #31416, where the removal was promised for the next version.
+- The `itf-ocaml` floor moves to 0.2.1. The aligned record rule runs through
+  the reader's outcome layer, so a solver that picks 0.2.0 silently undoes the
+  alignment. Both CI workflows pin 0.2.1 with the floor.
 
 ## 0.2.6
 
