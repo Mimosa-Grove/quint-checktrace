@@ -214,26 +214,32 @@ crashed gate, never a pass.
 
 ## Install and requirements
 
-The checker is built from OCaml 5.3 sources. You need OCaml 5.3, dune
-and opam.
+The opam package is
+[`quint-checktrace`](https://github.com/ocaml/opam-repository/tree/master/packages/quint-checktrace).
+Version 0.2.7 is in the opam repository:
+
+```sh
+opam install quint-checktrace
+eval $(opam env)
+```
 
 The checker depends on [itf-ocaml](https://github.com/Mimosa-Grove/itf-ocaml)
-0.2.1, the ITF reader and writer. The release is not in the opam repository
-yet. Pin it from its repository before the install:
+0.2.1, the ITF reader and writer. The opam resolver installs it. The
+binary lands in the opam switch, so the last line puts it on `PATH`
+for the current shell. Run `eval $(opam env)` again in a new shell.
+That installs `quint-checktrace` with the evaluator digest table beside
+it.
+
+To build from a checkout instead, you need OCaml 5.3, dune and opam:
 
 ```sh
 git clone https://github.com/Mimosa-Grove/quint-checktrace
 cd quint-checktrace
-opam pin add --yes itf-ocaml \
-  "git+https://github.com/Mimosa-Grove/itf-ocaml.git#0.2.1"
 opam install . --yes
 eval $(opam env)
 ```
 
-The binary lands in the opam switch, so the last line puts it on `PATH`
-for the current shell. Run `eval $(opam env)` again in a new shell.
-That installs `quint-checktrace` with the evaluator digest table beside
-it. To build without installing:
+To build without installing:
 
 ```sh
 opam exec -- dune build
