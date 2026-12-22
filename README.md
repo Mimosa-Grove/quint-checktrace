@@ -13,6 +13,8 @@ quint-checktrace at the trace plus the spec, and it reports pass,
 fail or error. It generates a human-readable report and
 machine-checkable records that work in CI.
 
+[https://mimosagrove.tech](https://mimosagrove.tech/orchard/quint-checktrace/)
+
 Status: the specification, the three JSON schemas and the fixture
 corpus are complete. The checker implements the decoder, the
 evaluator client, the human and machine reports and the corpus gate.
